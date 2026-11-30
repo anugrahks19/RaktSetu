@@ -1,0 +1,16 @@
+node_modules/
+.next/
+.next-test/
+.raktsetu/
+.raktsetu-connected/
+.env*
+!.env.example
+*.tsbuildinfo
+next-env.d.ts
+playwright-report/
+test-results/
+*.log
+android/.gradle/
+android/local.properties
+android/**/build/
+artifacts/*.apk

@@ -1,0 +1,31 @@
+
+<resources>
+    <string name="app_name">RaktSetu</string>
+    <string name="connection_title">Connect to RaktSetu</string>
+    <string name="connection_loading">Opening RaktSetu</string>
+    <string-array name="connection_loading_messages">
+        <item>Getting things ready</item>
+        <item>Connecting to your workspace</item>
+        <item>Still working</item>
+    </string-array>
+    <string name="connection_body">Start the RaktSetu server and connect your phone over USB, or enter your private HTTPS sandbox address.</string>
+    <string name="connection_retry">Retry connection</string>
+    <string name="connection_change">App connection</string>
+    <string name="connection_unavailable">The sandbox could not be reached.</string>
+    <string name="connection_tls">The server certificate could not be verified.</string>
+    <string name="connection_hint">Sandbox address</string>
+    <string name="connection_invalid">Enter an HTTPS address or the localhost USB address.</string>
+    <string name="service_unavailable">RaktSetu is unavailable</string>
+    <string name="service_unavailable_body">Contact your treating hospital or blood centre for help sourcing blood.</string>
+    <string name="connection_blood_centre">Find a blood centre</string>
+    <string name="connection_emergency">Dial 112 in India</string>
+    <string name="pilot_title">RaktSetu private pilot</string>
+    <string name="pilot_body">Enter your pilot access password. Use synthetic requests only.</string>
+    <string name="pilot_password">Pilot access password</string>
+    <string name="pilot_sign_in">Sign in</string>
+    <string name="connection_save">Connect</string>
+    <string name="connection_usb">Use USB sandbox</string>
+    <string name="chooser_title">Choose a WAV voice note</string>
+    <string name="share_title">Share RaktSetu request status</string>
+    <string name="external_unavailable">No app is available for this link.</string>
+</resources>

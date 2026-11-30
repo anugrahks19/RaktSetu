@@ -1,0 +1,72 @@
+
+plugins {
+    id 'com.android.application'
+}
+
+def releaseOrigin = providers.environmentVariable('RAKTSETU_ANDROID_ORIGIN').orElse('').get()
+def releaseKeystore = providers.environmentVariable('RAKTSETU_ANDROID_KEYSTORE').orNull
+def releaseStorePassword = providers.environmentVariable('RAKTSETU_ANDROID_STORE_PASSWORD').orNull
+def releaseKeyAlias = providers.environmentVariable('RAKTSETU_ANDROID_KEY_ALIAS').orNull
+def releaseKeyPassword = providers.environmentVariable('RAKTSETU_ANDROID_KEY_PASSWORD').orNull
+
+def originMatch = releaseOrigin =~ /\Ahttps:\/\/([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+)\/?\z/
+def releaseHost = originMatch.matches() ? originMatch.group(1).toLowerCase(Locale.ROOT) : ''
+def hostLabels = releaseHost.tokenize('.')
+def validOrigin = releaseHost && releaseHost.length() <= 253 &&
+    hostLabels.every { it.size() <= 63 && !it.startsWith('-') && !it.endsWith('-') } &&
+    hostLabels.last() ==~ /[a-z][a-z0-9-]*/ &&
+    !releaseHost.endsWith('.localhost') && !releaseHost.endsWith('.local')
+def hasSigning = releaseKeystore && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
+android {
+    namespace 'org.raktsetu.app'
+    compileSdk 34
+    buildToolsVersion '36.1.0'
+
+    defaultConfig {
+        applicationId 'org.raktsetu.app'
+        minSdk 24
+        targetSdk 34
+        versionCode 6
+        versionName '0.6.0'
+        buildConfigField 'String', 'APP_ORIGIN', '""'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (hasSigning) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            buildConfigField 'String', 'APP_ORIGIN', validOrigin ? '"https://' + releaseHost + '"' : '""'
+            if (hasSigning) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    doLast {
+        if (!validOrigin) {
+            throw new GradleException('RAKTSETU_ANDROID_ORIGIN must be an HTTPS origin with a DNS hostname.')
+        }
+        if (!hasSigning || !file(releaseKeystore).isFile()) {
+            throw new GradleException('Configure the release keystore and signing credentials for the APK.')
+        }
+    }
+}

@@ -1,0 +1,11 @@
+node_modules
+.next
+.next-test
+.raktsetu
+.git
+.env*
+test-results
+playwright-report
+*.log
+android
+artifacts

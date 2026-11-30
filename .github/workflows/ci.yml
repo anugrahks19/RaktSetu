@@ -1,0 +1,45 @@
+
+name: Validate RaktSetu
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: raktsetu_ci
+          POSTGRES_USER: raktsetu
+          POSTGRES_PASSWORD: ci-local-only
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U raktsetu -d raktsetu_ci" --health-interval 5s --health-timeout 5s --health-retries 12
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24.12.0
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - name: Create an independent audit database
+        run: docker exec "$RAKTSETU_TEST_CONTAINER" psql -U raktsetu -d raktsetu_ci -c 'CREATE DATABASE raktsetu_audit_ci'
+        env:
+          RAKTSETU_TEST_CONTAINER: ${{ job.services.postgres.id }}
+      - run: npm test
+        env:
+          TEST_DATABASE_URL: postgresql://raktsetu:ci-local-only@localhost:5432/raktsetu_ci
+          TEST_AUDIT_DATABASE_URL: postgresql://raktsetu:ci-local-only@localhost:5432/raktsetu_audit_ci
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-results
+          path: test-results/
+          if-no-files-found: ignore

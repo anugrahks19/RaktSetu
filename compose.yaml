@@ -1,0 +1,28 @@
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: raktsetu
+      POSTGRES_USER: raktsetu
+      POSTGRES_PASSWORD: raktsetu-local-only
+      POSTGRES_INITDB_ARGS: --encoding=UTF8
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U raktsetu -d raktsetu"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  web:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    environment:
+      RAKTSETU_MODE: sandbox
+      RAKTSETU_ORIGIN: http://localhost:3000
+      RAKTSETU_DATABASE_URL: postgresql://raktsetu:raktsetu-local-only@db:5432/raktsetu
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  db-data:
