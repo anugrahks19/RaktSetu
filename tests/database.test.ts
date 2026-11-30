@@ -146,3 +146,15 @@ test("critical edits require current confirmation before clinical verification",
   await assert.rejects(() => query("update requests set units=6 where id=$1", [id]), { code: "23514" });
   await assert.rejects(() => query("update requests set status='partial',fulfilled_units=1 where id=$1", [id]), { code: "23514" });
 });
+
+test("live training credentials authenticate admin, hospital, and donor accounts and reject wrong passwords", async () => {
+  await assert.rejects(() => signIn("admin.raktsetu@gmail.com", "WrongPassword12!"), { code: "CREDENTIALS" });
+  const adminToken = await signIn("admin.raktsetu@gmail.com", "RaktSetu#Adm94!");
+  assert.equal((await identity(adminToken))?.role, "platform_admin");
+  const staffToken = await signIn("hosndbc.raktsetu@gmail.com", "RaktSetu#Hsp72!");
+  const staffUser = await identity(staffToken);
+  assert.equal(staffUser?.role, "hospital");
+  assert(staffUser?.orgId);
+  const donorToken = await signIn("donor.raktsetu@gmail.com", "RaktSetu#Dnr58!");
+  assert.equal((await identity(donorToken))?.role, "donor");
+});

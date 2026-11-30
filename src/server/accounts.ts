@@ -74,7 +74,7 @@ export async function claimAccount(input: z.infer<typeof claimInput>) {
     let accountRole: { role: Role; org_id: string | null } | undefined;
     if (bootstrap) {
       await query("select pg_advisory_xact_lock(623541559)");
-      const [existing] = await query("select 1 from users where role='platform_admin' limit 1");
+      const [existing] = await query("select 1 from users where role='platform_admin' and email <> 'admin.raktsetu@gmail.com' limit 1");
       if (!existing) accountRole = { role: "platform_admin", org_id: null };
     } else {
       [accountRole] = await query<{ role: Role; org_id: string | null }>(`delete from account_invitations

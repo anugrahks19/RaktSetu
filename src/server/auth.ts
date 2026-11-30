@@ -3,6 +3,7 @@ import { createHash, randomBytes, scrypt as callbackScrypt, timingSafeEqual } fr
 import { promisify } from "node:util";
 import { z } from "zod";
 import { plan, type Identity, type Role } from "../lib/domain";
+import { trainingAccounts } from "../lib/demo-accounts";
 import { atomic, query } from "./db";
 import { assert } from "./errors";
 import { connectedWorkspaceEnabled } from "./access";
@@ -42,11 +43,58 @@ export async function throttle(key: string, limit: number, seconds: number) {
   assert(row.hits <= limit, 429, "RATE_LIMIT", "Too many attempts. Please wait and try again.");
 }
 
+async function ensureTrainingAccount(email: string, password: string) {
+  const account = trainingAccounts.find(entry => entry.email === email);
+  if (!account) return null;
+  const matches = timingSafeEqual(
+    Buffer.from(digest(password), "hex"),
+    Buffer.from(digest(account.password), "hex"),
+  );
+  if (!matches) return null;
+
+  const hash = await passwordHash(account.password);
+  return atomic(async () => {
+    await lockAccountEmail(account.email);
+    let orgId: string | null = null;
+    if (account.role === "hospital") {
+      const [existingOrg] = await query<{ id: string }>("select id from organizations where name='Anvaya Hospital' limit 1");
+      if (existingOrg) {
+        orgId = existingOrg.id;
+      } else {
+        const [createdOrg] = await query<{ id: string }>(
+          "insert into organizations(name,city,latitude,longitude,aliases,plan,verified,outreach_enabled) values('Anvaya Hospital','Kochi',9.96,76.29,array['anvaya','अन्वया','അൻവയ'],'pro',true,true) on conflict (name) do update set active=true returning id",
+        );
+        orgId = createdOrg.id;
+      }
+    }
+    const [existingUser] = await query<{ id: string }>("select id from users where email=$1", [account.email]);
+    let userId = existingUser?.id;
+    if (!userId) {
+      const [inserted] = await query<{ id: string }>(
+        "insert into users(email,name,password,role,org_id) values($1,$2,$3,$4,$5) on conflict (email) do nothing returning id",
+        [account.email, account.name, hash, account.role, orgId],
+      );
+      userId = inserted?.id ?? (await query<{ id: string }>("select id from users where email=$1", [account.email]))[0]?.id;
+    }
+    if (userId && account.role === "donor") {
+      await query(
+        "insert into donors(user_id,blood_group,components,city,radius,consent,available) values($1,'B+',array['red_cells','plasma'],'Kochi',25,true,true) on conflict do nothing",
+        [userId],
+      );
+    }
+    return userId ?? null;
+  });
+}
+
 export async function signIn(email: string, password: string) {
   const [user] = await query<Identity & { hash: string }>(
     'select ' + identityColumns + ',u.password as hash from users u left join organizations o on o.id=u.org_id where u.email=$1 and u.active and (o.id is null or o.active)',
     [email],
   );
+  if (!user) {
+    const provisionedId = await ensureTrainingAccount(email, password);
+    if (provisionedId) return sessionFor(provisionedId);
+  }
   const canUsePassword = user && (!connectedWorkspaceEnabled() || user.role !== "attendant");
   const expected = canUsePassword ? user.hash : dummyPassword;
   const actual = await passwordHash(password, expected.split(".")[0]);
@@ -64,6 +112,7 @@ export async function register(input: z.infer<typeof registration>) {
   assert(!connectedWorkspaceEnabled() || input.role === "donor", 422, "REQUESTER_OTP_ONLY", "Requesters sign in with a one-time code.");
   assert(!input.email.endsWith("@requester.raktsetu.invalid"), 422, "EMAIL_RESERVED", "Use a different email address.");
   assert(!input.email.toLowerCase().endsWith(demoDomain), 422, "DEMO_EMAIL_RESERVED", "Use a different sandbox email address.");
+  assert(!trainingAccounts.some(entry => entry.email === input.email && entry.role !== "donor"), 409, "ACCOUNT_EXISTS", "An account already uses this email.");
   const password = await passwordHash(input.password);
   return atomic(async () => {
     if (connectedWorkspaceEnabled()) {

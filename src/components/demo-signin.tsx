@@ -4,13 +4,12 @@ import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Notice } from "./shell";
+import { trainingAccounts } from "@/lib/demo-accounts";
 import { demoRoles, type DemoRole } from "@/lib/demo-roles";
 
-const demoAccounts = [
-  { label: "Admin", role: "admin", email: "admin.raktsetu@gmail.com", password: "RaktSetu#Adm94!" },
-  { label: "Institution staff", role: "staff", email: "hosndbc.raktsetu@gmail.com", password: "RaktSetu#Hsp72!" },
-  { label: "Donor", role: "donor", email: "donor.raktsetu@gmail.com", password: "RaktSetu#Dnr58!" },
-] as const;
+const demoAccounts = trainingAccounts.map(account => ({
+  label: account.label, role: account.demoRole, email: account.email, password: account.password,
+}));
 export function DemoSignIn({ onSignIn, onSelectRequester, selectedRole }: {
   onSignIn: (role: DemoRole) => void; onSelectRequester: () => void; selectedRole?: DemoRole;
 }) {
