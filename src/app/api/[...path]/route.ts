@@ -3,11 +3,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { blankDraft, draftSchema, language, submission, uuid } from "@/lib/domain";
 import { conflictTranscript, sampleTranscript } from "@/lib/raktguard";
-import { extractWithProviders } from "@/server/llm-extract";
+import { extractWithProviders, llmExtractorAvailable } from "@/server/llm-extract";
 import { hospitalCandidateSchema, resolveHospitalToOrganization, searchHospitals } from "@/server/hospital-search";
 import { cookieName, credentials, demoRoles, demoSignIn, eraseAccount, identity, lockActor, orgUpdate, register, registration, sessionSeconds, signIn, signOut, throttle, seedDemo } from "@/server/auth";
 import { createRequest, expireRequests, getRequest, getRequests, getStock, hospitals, manageShare, publicRequest, requestStep, saveStock, stepRequest, stockInput } from "@/server/coordination";
-import { sandboxRequestAllowed, settings } from "@/server/access";
+import { requestOriginAllowed, sandboxRequestAllowed, settings } from "@/server/access";
 import { atomic, query } from "@/server/db";
 import { AppError, assert } from "@/server/errors";
 import { donorInput, donorInvitations, donorProfile, exportMetrics, metrics, organization, platformOrganizations, platformToggle, respond, responseState, saveDonor, staffInput, staffResponse, updateOrg, updateStaff, updateVolunteerInterest, volunteerInput, volunteerInterest } from "@/server/operations";
@@ -101,7 +101,7 @@ async function handler(req: NextRequest, context: { params: Promise<{ path: stri
     }
     assert(read || method === "POST", 405, "METHOD", "This method is unavailable.");
     if (!read) {
-      assert(req.headers.get("origin") === origin.origin && req.headers.get("sec-fetch-site") !== "cross-site",
+      assert(requestOriginAllowed(config, req.headers),
         403, "ORIGIN", "Open the application directly before submitting.");
     }
     const secure = origin.protocol === "https:";
@@ -211,7 +211,10 @@ async function handler(req: NextRequest, context: { params: Promise<{ path: stri
       return json({ hospital: resolved });
     }
     if (read && resource === "capabilities" && !item) {
-      return json({ voiceNoteTranscription: speechProviderAvailable() });
+      return json({
+        voiceNoteTranscription: speechProviderAvailable(),
+        aiExtraction: llmExtractorAvailable(),
+      });
     }
     if (resource === "extract" && !read && !item) {
       await throttle("extract:global", 600, 60);

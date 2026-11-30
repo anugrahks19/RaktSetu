@@ -95,7 +95,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
   const submitKey = useRef<{ key: string; fingerprint: string } | null>(null);
   const network = useRef<AbortController | null>(null);
   const consentControl = useRef<HTMLInputElement>(null);
-  const capabilities = useRemote<{ voiceNoteTranscription: boolean }>(mode === "upload" && !publicWorkspace ? "capabilities" : null);
+  const capabilities = useRemote<{ voiceNoteTranscription: boolean; aiExtraction?: boolean }>((mode === "upload" || mode === "typed") && !publicWorkspace ? "capabilities" : null);
   const issue = issues[0];
   const guided = mode === "home" && (connected || Boolean(demoHospital));
   const questionField = guided ? issue?.field ?? verificationFields.find(field =>
@@ -657,10 +657,15 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
         <div className="shortcuts">{(publicWorkspace ? publicShortcuts : connected ? shortcuts.slice(0, 2) : shortcuts).map(({ icon: Icon, href, label, detail }) => <Link className="shortcut" key={href} href={href}><span className="shortcut-icon"><Icon size={22}/></span><span><strong>{label}</strong><small>{detail}</small></span><ArrowRight size={18} className="shortcut-arrow"/></Link>)}</div>
       </section>}
     </> : <PageHeading label={mode === "upload" ? "Forward to Rescue" : "Manual intake"} title={mode === "upload" ? "Review a forwarded request" : words.typeLabel} description={mode === "upload" ? "Use a voice note or paste an appeal you have permission to submit." : words.inputHint}/>}
+    {mode === "typed" && !capabilities.loading && capabilities.data?.aiExtraction === false && <p className="muted">Optional AI keys (GEMINI_API_KEY / GROQ_API_KEY) are not set — local deterministic RaktGuard extraction is active.</p>}
     {mode === "upload" && <form className="panel stack upload-panel" onSubmit={upload}>
       <div className="panel-title"><FileAudio size={22}/><h2>Upload a voice note</h2></div>
       <p className="muted">Up to 3 MB and 30 seconds. Use synthetic audio in this workspace.</p>
-      {!capabilities.loading && !capabilities.data?.voiceNoteTranscription && <Notice>Voice-note transcription is unavailable. Paste the appeal below or enter the details manually.</Notice>}
+      {!capabilities.loading && !capabilities.data?.voiceNoteTranscription && <>
+        <Notice>Voice-note transcription is unavailable. Paste the appeal below or enter the details manually.</Notice>
+        <p className="muted">SARVAM_API_KEY is not set; audio upload is disabled while local extraction stays available below.</p>
+      </>}
+      {!capabilities.loading && capabilities.data?.aiExtraction === false && <p className="muted">Optional AI keys (GEMINI_API_KEY / GROQ_API_KEY) are not set — local deterministic RaktGuard extraction is active.</p>}
       <label>PCM WAV file <input name="recording" type="file" accept=".wav,audio/wav,audio/x-wav" disabled={busy || !capabilities.data?.voiceNoteTranscription} required/></label>
       <label className="checkbox"><input type="checkbox" checked={remoteConsent} disabled={busy || !capabilities.data?.voiceNoteTranscription} onChange={e => setRemoteConsent(e.target.checked)}/>{words.remoteConsent}</label>
       <div className="button-row"><button className="button outline" disabled={busy || !remoteConsent || !capabilities.data?.voiceNoteTranscription}>Transcribe voice note</button>{network.current && busy && <button type="button" className="button outline" onClick={() => network.current?.abort()}>Cancel upload</button>}</div>

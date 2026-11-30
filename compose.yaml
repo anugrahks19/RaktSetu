@@ -1,4 +1,3 @@
-
 services:
   db:
     image: postgres:17-alpine
@@ -14,15 +13,22 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
   web:
     build: .
-    ports: ["127.0.0.1:3000:3000"]
+    ports:
+      - "3000:3000"
     environment:
-      RAKTSETU_MODE: sandbox
+      RAKTSETU_MODE: connected
       RAKTSETU_ORIGIN: http://localhost:3000
+      RAKTSETU_TRUST_REQUEST_HOST: "1"
       RAKTSETU_DATABASE_URL: postgresql://raktsetu:raktsetu-local-only@db:5432/raktsetu
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
     depends_on:
       db:
         condition: service_healthy
+
 volumes:
   db-data:

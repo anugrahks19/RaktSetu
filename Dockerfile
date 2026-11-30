@@ -15,7 +15,7 @@ FROM node:24.12.0-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && install -d -m 700 -o node -g node /app/.raktsetu
+RUN npm ci --omit=dev && install -d -m 700 -o node -g node /app/.raktsetu /app/.raktsetu-connected
 COPY --from=build --chown=node:node /app/.next ./.next
 COPY --chown=node:node db ./db
 COPY --chown=node:node next.config.mjs ./

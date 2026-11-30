@@ -3,6 +3,8 @@ import { blankDraft, component, deadlineFromIst, group, istInput, unitCount, val
 import { raktGuard, reportedHospital, type Issue } from "../lib/raktguard";
 import { resolveHospitalToOrganization, searchHospitals, type HospitalCandidate } from "./hospital-search";
 
+export const llmExtractorAvailable = () => Boolean(process.env.GEMINI_API_KEY?.trim() || process.env.GROQ_API_KEY?.trim());
+
 const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-flash-latest"];
 const GROQ_MODELS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"];
 

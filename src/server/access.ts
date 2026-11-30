@@ -74,8 +74,32 @@ function matches(provided: string | null, expected: string) {
   return timingSafeEqual(digest(provided), digest(expected));
 }
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function hostMatchesOrigin(config: ReturnType<typeof settings>, host: string | null) {
+  if (!host) return false;
+  if (host === config.origin.host) return true;
+  if (config.pilotPassword || config.gatewayToken || config.publicWorkspace) return false;
+  if (process.env.RAKTSETU_TRUST_REQUEST_HOST === "1") return true;
+  if (!LOOPBACK_HOSTS.has(config.origin.hostname)) return false;
+  const parsed = URL.parse(`http://${host}`);
+  return Boolean(parsed && LOOPBACK_HOSTS.has(parsed.hostname) && parsed.port === config.origin.port);
+}
+
+export function requestOriginAllowed(config: ReturnType<typeof settings>, headers: Headers) {
+  if (headers.get("sec-fetch-site") === "cross-site") return false;
+  const requestOrigin = headers.get("origin");
+  if (!requestOrigin) return false;
+  if (requestOrigin === config.origin.origin) return true;
+  if (config.pilotPassword || config.gatewayToken || config.publicWorkspace) return false;
+  const host = headers.get("host");
+  if (!host || !hostMatchesOrigin(config, host)) return false;
+  const parsedOrigin = URL.parse(requestOrigin);
+  return Boolean(parsedOrigin && parsedOrigin.host === host && ["http:", "https:"].includes(parsedOrigin.protocol));
+}
+
 export function sandboxRequestAllowed(config: ReturnType<typeof settings>, headers: Headers) {
-  if (config.publicWorkspace || headers.get("host") !== config.origin.host) return false;
+  if (config.publicWorkspace || !hostMatchesOrigin(config, headers.get("host"))) return false;
   if (config.connected) return true;
   if (config.pilotPassword) {
     const encoded = Buffer.from("pilot:" + config.pilotPassword, "ascii").toString("base64");
