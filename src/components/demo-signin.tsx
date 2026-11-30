@@ -7,9 +7,9 @@ import { Notice } from "./shell";
 import { demoRoles, type DemoRole } from "@/lib/demo-roles";
 
 const demoAccounts = [
-  { label: "Admin", role: "admin", email: "admin.raktsetu@gmail.com", password: "12345" },
-  { label: "Institution staff", role: "staff", email: "hosndbc.raktsetu@gmail.com", password: "123345" },
-  { label: "Donor", role: "donor", email: "donor.raktsetu@gmail.com", password: "122345" },
+  { label: "Admin", role: "admin", email: "admin.raktsetu@gmail.com", password: "RaktSetu#Adm94!" },
+  { label: "Institution staff", role: "staff", email: "hosndbc.raktsetu@gmail.com", password: "RaktSetu#Hsp72!" },
+  { label: "Donor", role: "donor", email: "donor.raktsetu@gmail.com", password: "RaktSetu#Dnr58!" },
 ] as const;
 export function DemoSignIn({ onSignIn, onSelectRequester, selectedRole }: {
   onSignIn: (role: DemoRole) => void; onSelectRequester: () => void; selectedRole?: DemoRole;

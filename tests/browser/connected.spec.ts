@@ -201,20 +201,20 @@ test("training dashboards control and display the same request across roles", as
     await page.getByLabel("Demo password").fill(password);
     await page.getByRole("button", { name: "Sign in to Demo" }).click();
   };
-  await signIn("admin.raktsetu@gmail.com", "00000");
+  await signIn("admin.raktsetu@gmail.com", "WrongPass#0000!");
   await expect(page.getByRole("main").getByRole("alert")).toContainText("do not match");
-  await signIn("admin.raktsetu@gmail.com", "12345");
+  await signIn("admin.raktsetu@gmail.com", "RaktSetu#Adm94!");
   await expect(page.getByRole("heading", { name: "Admin dashboard" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Institution access" })).toBeVisible();
   const switchAccount = page.getByRole("button", { name: "Switch demo account" });
   const institution = page.getByRole("article", { name: "Anvaya Hospital" });
   await institution.getByRole("button", { name: "Suspend institution" }).click();
   await switchAccount.click();
-  await signIn("hosndbc.raktsetu@gmail.com", "123345");
+  await signIn("hosndbc.raktsetu@gmail.com", "RaktSetu#Hsp72!");
   await expect(page.getByText("The demo institution is suspended.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirm clinical verification" })).toHaveCount(0);
   await switchAccount.click();
-  await signIn("admin.raktsetu@gmail.com", "12345");
+  await signIn("admin.raktsetu@gmail.com", "RaktSetu#Adm94!");
   await institution.getByRole("button", { name: "Enable institution" }).click();
   await page.getByLabel("Institution name").fill("New Training Centre");
   await page.getByRole("button", { name: "Add institution" }).click();
@@ -225,7 +225,7 @@ test("training dashboards control and display the same request across roles", as
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.screenshot({ path: testInfo.outputPath("admin-dashboard.png"), fullPage: true });
   await switchAccount.click();
-  await signIn("hosndbc.raktsetu@gmail.com", "123345");
+  await signIn("hosndbc.raktsetu@gmail.com", "RaktSetu#Hsp72!");
   await expect(page.getByRole("region", { name: "Request volume by day" })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("hospital-dashboard.png"), fullPage: true });
   await page.getByRole("button", { name: "Confirm clinical verification" }).click();
@@ -235,7 +235,7 @@ test("training dashboards control and display the same request across roles", as
   }
   await expect(page.getByRole("button", { name: "Accept demo invitation" })).toHaveCount(0);
   await switchAccount.click();
-  await signIn("donor.raktsetu@gmail.com", "122345");
+  await signIn("donor.raktsetu@gmail.com", "RaktSetu#Dnr58!");
   await page.setViewportSize({ width: 320, height: 800 });
   await expect(page.getByText("Aarav Menon · B+ · Kochi")).toBeVisible();
   const go = page.getByRole("article", { name: "Invitation at Anvaya Hospital" });
@@ -249,7 +249,7 @@ test("training dashboards control and display the same request across roles", as
   await page.getByRole("combobox", { name: "Donation location" }).selectOption("");
   await page.screenshot({ path: testInfo.outputPath("donor-dashboard.png"), fullPage: true });
   await switchAccount.click();
-  await signIn("hosndbc.raktsetu@gmail.com", "123345");
+  await signIn("hosndbc.raktsetu@gmail.com", "RaktSetu#Hsp72!");
   await page.getByRole("button", { name: "Record 1 confirmed unit" }).click();
   await page.getByRole("button", { name: "Record final confirmed unit" }).click();
   await switchAccount.click();
