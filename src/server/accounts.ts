@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { city, uuid, type Identity, type Role } from "../lib/domain";
+import { uuid, type Identity, type Role } from "../lib/domain";
 import { lockAccountEmail, lockActor, passwordHash, registration, sessionFor, digest } from "./auth";
 import { atomic, query } from "./db";
 import { assert } from "./errors";
@@ -14,7 +14,7 @@ export const staffInvitationInput = z.object({
 }).strict();
 export const institutionInput = z.object({
   name: z.string().trim().min(3).max(100),
-  city,
+  city: z.string().trim().min(2).max(80),
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   aliases: z.array(z.string().trim().min(2).max(80)).max(10),

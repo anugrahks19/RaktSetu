@@ -289,7 +289,7 @@ test("four workspaces share verification, donor response and fulfillment", async
     expect((await post(otherContext.request, "auth/claim", { email: adminEmail, password, name: "Another Admin", code: bootstrapCode })).status()).toBe(422);
     await admin.getByRole("link", { name: /^Institution administration/ }).click();
     await admin.getByLabel("Institution name").fill("River Training Hospital");
-    await admin.getByRole("combobox", { name: "City", exact: true }).selectOption("Kochi");
+    await admin.getByLabel("City", { exact: true }).fill("Kochi");
     await admin.getByLabel("Latitude").fill("9.97");
     await admin.getByLabel("Longitude").fill("76.28");
     await admin.getByLabel(/Alternate names/).fill("River Clinic");

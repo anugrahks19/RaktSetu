@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { api, message } from "@/lib/client";
-import { cities, dateLabel } from "@/lib/domain";
+import { dateLabel } from "@/lib/domain";
 import type { Org } from "@/server/operations";
 import { Notice } from "./shell";
 
@@ -64,7 +64,7 @@ export function InstitutionOnboarding({ institutions, reload }: { institutions: 
       <form className="panel stack" onSubmit={addInstitution}>
         <h2>Add a training institution</h2>
         <label>Institution name<input name="name" required minLength={3} maxLength={100}/></label>
-        <label>City<select name="city" required defaultValue=""><option value="" disabled>Select a city</option>{cities.map(city => <option key={city}>{city}</option>)}</select></label>
+        <label>City<input name="city" required minLength={2} maxLength={80} placeholder="e.g. Kochi, Chennai, Pune"/></label>
         <div className="coordinate-fields">
           <label>Latitude<input name="latitude" type="number" min={-90} max={90} step="any" required/></label>
           <label>Longitude<input name="longitude" type="number" min={-180} max={180} step="any" required/></label>

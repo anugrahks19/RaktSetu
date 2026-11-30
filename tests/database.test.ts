@@ -4,9 +4,9 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { Identity, Submission } from "../src/lib/domain";
 import { demoOrg, demoSignIn, identity, register, signIn, throttle } from "../src/server/auth";
-import { createRequest, expireRequests, getRequest, manageShare, publicRequest, stepRequest } from "../src/server/coordination";
+import { createRequest, expireRequests, getRequest, getRequests, getStock, manageShare, publicRequest, stepRequest } from "../src/server/coordination";
 import { database, query } from "../src/server/db";
-import { donorInvitations, exportMetrics, metrics, respond, saveDonor, updateOrg, updateStaff, type DonorProfile } from "../src/server/operations";
+import { donorInvitations, exportMetrics, metrics, platformOrganizations, respond, saveDonor, updateOrg, updateStaff, type DonorProfile } from "../src/server/operations";
 
 const otherOrg = "10000000-0000-4000-8000-000000000002";
 let owner: Identity, hospital: Identity, bank: Identity, donor: Identity, admin: Identity;
@@ -150,11 +150,24 @@ test("critical edits require current confirmation before clinical verification",
 test("live training credentials authenticate admin, hospital, and donor accounts and reject wrong passwords", async () => {
   await assert.rejects(() => signIn("admin.raktsetu@gmail.com", "WrongPassword12!"), { code: "CREDENTIALS" });
   const adminToken = await signIn("admin.raktsetu@gmail.com", "RaktSetu#Adm94!");
-  assert.equal((await identity(adminToken))?.role, "platform_admin");
+  const adminUser = (await identity(adminToken))!;
+  assert.equal(adminUser.role, "platform_admin");
+  const orgs = await platformOrganizations(adminUser);
+  assert(orgs.length >= 8);
+
   const staffToken = await signIn("hosndbc.raktsetu@gmail.com", "RaktSetu#Hsp72!");
-  const staffUser = await identity(staffToken);
-  assert.equal(staffUser?.role, "hospital");
-  assert(staffUser?.orgId);
+  const staffUser = (await identity(staffToken))!;
+  assert.equal(staffUser.role, "hospital");
+  assert(staffUser.orgId);
+  assert((await getRequests(staffUser)).length >= 8);
+  assert((await getStock(staffUser)).length >= 7);
+
   const donorToken = await signIn("donor.raktsetu@gmail.com", "RaktSetu#Dnr58!");
-  assert.equal((await identity(donorToken))?.role, "donor");
+  const donorUser = (await identity(donorToken))!;
+  assert.equal(donorUser.role, "donor");
+  assert((await donorInvitations(donorUser)).length >= 4);
+
+  // Separate requester accounts must not see the seeded showcase requests.
+  const freshRequester = (await identity(await register({ email: "fresh-req@example.invalid", password: "synthetic-passphrase", role: "attendant", name: "Fresh Requester" })))!;
+  assert.equal((await getRequests(freshRequester)).length, 0);
 });

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { plan, type Identity, type Role } from "../lib/domain";
 import { trainingAccounts } from "../lib/demo-accounts";
 import { atomic, query } from "./db";
+import { seedConnectedTrainingShowcase } from "./training-seed";
 import { assert } from "./errors";
 import { connectedWorkspaceEnabled } from "./access";
 
@@ -87,18 +88,23 @@ async function ensureTrainingAccount(email: string, password: string) {
 }
 
 export async function signIn(email: string, password: string) {
+  const isTrainingEmail = trainingAccounts.some(entry => entry.email === email);
   const [user] = await query<Identity & { hash: string }>(
     'select ' + identityColumns + ',u.password as hash from users u left join organizations o on o.id=u.org_id where u.email=$1 and u.active and (o.id is null or o.active)',
     [email],
   );
   if (!user) {
     const provisionedId = await ensureTrainingAccount(email, password);
-    if (provisionedId) return sessionFor(provisionedId);
+    if (provisionedId) {
+      await seedConnectedTrainingShowcase();
+      return sessionFor(provisionedId);
+    }
   }
   const canUsePassword = user && (!connectedWorkspaceEnabled() || user.role !== "attendant");
   const expected = canUsePassword ? user.hash : dummyPassword;
   const actual = await passwordHash(password, expected.split(".")[0]);
   assert(canUsePassword && timingSafeEqual(Buffer.from(expected), Buffer.from(actual)), 401, "CREDENTIALS", "The email or password is incorrect.");
+  if (isTrainingEmail) await seedConnectedTrainingShowcase();
   return sessionFor(user.id);
 }
 
@@ -138,7 +144,12 @@ export async function identity(token?: string) {
     'select ' + identityColumns + ' from sessions s join users u on u.id=s.user_id left join organizations o on o.id=u.org_id where s.digest=$1 and s.expires_at>now() and u.active and (o.id is null or o.active)',
     [session],
   );
-  if (user) sessionsByIdentity.set(user, session);
+  if (user) {
+    sessionsByIdentity.set(user, session);
+    if (trainingAccounts.some(entry => entry.email === user.email)) {
+      await seedConnectedTrainingShowcase();
+    }
+  }
   return user ?? null;
 }
 
