@@ -66,22 +66,33 @@ const spokenClock = String.raw`(?<hour>\d{1,2})(?:[:](?<minute>\d{2}))?(?:\s*(?<
 const spokenDay = String.raw`(?<day>today|tomorrow)`;
 const clockBeforeDay = new RegExp(String.raw`(?<![\p{L}\d.:/+%-])` + spokenClock + String.raw`\s+` + spokenDay + String.raw`\b`, "gu");
 const dayBeforeClock = new RegExp(String.raw`\b` + spokenDay + String.raw`\s+(?:(?:at|by|before|within)\s+)?` + spokenClock + String.raw`(?![\p{L}\d.:/+%-])`, "gu");
+const prepositionalClock = new RegExp(String.raw`\b(?:before|by|until|till|at|within)\s+` + spokenClock + String.raw`(?![\p{L}\d.:/+%-])`, "gu");
+const durationWords: Record<string, number> = {
+  ...quantities, half: 0.5, "half an": 0.5, "half a": 0.5, a: 1, an: 1, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, twelve: 12,
+};
+const relativeDuration = /\b(?:within|in|before)\s+(?<amount>\d+|half(?:\s+an?)?|an?|one|two|three|four|five|six|seven|eight|nine|ten|twelve)\s*(?<unit>hours?|hrs?|minutes?|mins?)\b/gu;
 const otherClockZone = /\b(?:utc|gmt|est|edt|cst|cdt|mst|mdt|pst|pdt|bst|cet|cest|eastern time|pacific time|local time)\b/u;
+
+function isUncertainWindow(text: string, index: number, length: number) {
+  const before = text.slice(Math.max(0, index - 42), index);
+  const after = text.slice(index + length, index + length + 42);
+  const alternative = /(?<![\p{L}\d])\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*(?:\bor\b|\bto\b|[–-])\s*$/u.test(before) ||
+    /^\s*(?:or|to)\s+\d{1,2}\b/u.test(after);
+  return alternative || /\b(?:today|tomorrow)\s*(?:or|\/)\s*(?:today|tomorrow)\b/u.test(text) ||
+    /(?:\b(?:not|after|from|between|around|about|maybe|approximately|at least|at most|more than|less than))\s+(?:(?:at|by|before|within|in)\s+)?$/u.test(before) ||
+    /^\s*[+-]\d{2}:?\d{2}\b/u.test(after) || otherClockZone.test(before + " " + after);
+}
 
 function spokenDeadlines(text: string, now: number) {
   const matches = [...text.matchAll(clockBeforeDay), ...text.matchAll(dayBeforeClock)];
   const values: string[] = [];
   let uncertain = false;
+  const coveredRanges: Array<[number, number]> = [];
   for (const entry of matches) {
+    coveredRanges.push([entry.index, entry.index + entry[0].length]);
     const { hour: hourText, minute, meridian, day } = entry.groups!;
     if (!minute && !meridian) continue;
-    const before = text.slice(Math.max(0, entry.index - 42), entry.index);
-    const after = text.slice(entry.index + entry[0].length, entry.index + entry[0].length + 42);
-    const alternative = /(?<![\p{L}\d])\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?)?\s*(?:\bor\b|\bto\b|[–-])\s*$/u.test(before) ||
-      /^\s*(?:or|to)\s+\d{1,2}\b/u.test(after);
-    if (alternative || /\b(?:today|tomorrow)\s*(?:or|\/)\s*(?:today|tomorrow)\b/u.test(text) ||
-        /(?:\b(?:not|after|from|between|around|about|maybe|approximately))\s+(?:(?:at|by|before|within)\s+)?$/u.test(before) ||
-        /^\s*[+-]\d{2}:?\d{2}\b/u.test(after) || otherClockZone.test(before + " " + after)) {
+    if (isUncertainWindow(text, entry.index, entry[0].length)) {
       uncertain = true;
       continue;
     }
@@ -94,7 +105,61 @@ function spokenDeadlines(text: string, now: number) {
     const date = istInput(new Date(now + (day === "tomorrow" ? 86_400_000 : 0)).toISOString()).slice(0, 10);
     values.push(deadlineFromIst(date + "T" + String(hour).padStart(2, "0") + ":" + (minute ?? "00")) ?? "");
   }
+
+  for (const entry of text.matchAll(prepositionalClock)) {
+    const start = entry.index;
+    const end = start + entry[0].length;
+    if (coveredRanges.some(([s, e]) => start < e && end > s)) continue;
+    const { hour: hourText, minute, meridian } = entry.groups!;
+    if (!minute && !meridian) continue;
+    if (isUncertainWindow(text, start, entry[0].length)) {
+      uncertain = true;
+      continue;
+    }
+    let hour = Number(hourText);
+    if (meridian && (hour < 1 || hour > 12)) {
+      values.push("");
+      continue;
+    }
+    if (meridian) hour = hour % 12 + (meridian.startsWith("p") ? 12 : 0);
+    if (hour > 23 || Number(minute ?? 0) > 59) {
+      values.push("");
+      continue;
+    }
+    const todayIst = istInput(new Date(now).toISOString()).slice(0, 10);
+    let candidate = deadlineFromIst(todayIst + "T" + String(hour).padStart(2, "0") + ":" + (minute ?? "00")) ?? "";
+    if (candidate && Date.parse(candidate) <= now) {
+      const tomorrowIst = istInput(new Date(now + 86_400_000).toISOString()).slice(0, 10);
+      candidate = deadlineFromIst(tomorrowIst + "T" + String(hour).padStart(2, "0") + ":" + (minute ?? "00")) ?? "";
+    }
+    if (candidate) values.push(candidate);
+  }
+
+  for (const entry of text.matchAll(relativeDuration)) {
+    if (isUncertainWindow(text, entry.index, entry[0].length)) {
+      uncertain = true;
+      continue;
+    }
+    const { amount: rawAmount, unit } = entry.groups!;
+    const amount = durationWords[rawAmount] ?? (/^\d+$/.test(rawAmount) ? Number(rawAmount) : Number.NaN);
+    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const ms = unit.startsWith("h") ? amount * 3_600_000 : amount * 60_000;
+    if (ms > 30 * 86_400_000) continue;
+    const target = new Date(Math.ceil((now + ms) / 60_000) * 60_000);
+    values.push(target.toISOString());
+  }
+
   return { values, uncertain };
+}
+
+function reportedUrgency(normalized: string): "urgent" | "scheduled" | null {
+  const urgentMatches = [...normalized.matchAll(/(?:\b(?:urgent(?:ly)?|emergency|asap|immediately|critical|stat|sos|right away|life[- ]?threatening)\b|तुरंत|अर्जेंट|आपात|അടിയന്തര)/gu)]
+    .filter(match => !isNegated(normalized, match.index, match[0].length));
+  const scheduledMatches = [...normalized.matchAll(/\b(?:scheduled|planned|elective|routine)\b/gu)]
+    .filter(match => !isNegated(normalized, match.index, match[0].length));
+  if (urgentMatches.length > 0 && scheduledMatches.length === 0) return "urgent";
+  if (scheduledMatches.length > 0 && urgentMatches.length === 0) return "scheduled";
+  return null;
 }
 
 function namedDeadlines(text: string) {
@@ -227,5 +292,5 @@ export function raktGuard(text: string, hospitals: HospitalAliases[], previous: 
       issues.push(old ?? { field, kind: "missing" });
     }
   }
-  return { draft, issues, relativeDeadline: relativeDeadline && !draft.deadline, bloodGroupSuggestion };
+  return { draft, issues, relativeDeadline: relativeDeadline && !draft.deadline, bloodGroupSuggestion, urgency: reportedUrgency(normalized) };
 }

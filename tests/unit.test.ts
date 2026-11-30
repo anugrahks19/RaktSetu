@@ -153,3 +153,22 @@ test("spoken deadlines use the IST calendar and hold passed, approximate and con
   }
 });
 
+test("urgency and standalone prepositional or relative deadlines extract safely", t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-11-30T10:00:00.000Z")); // 15:30 IST
+  const urgentBefore = raktGuard("Urgent AB+ plasma 2 units before 8 pm", []);
+  assert.equal(urgentBefore.urgency, "urgent");
+  assert.equal(urgentBefore.draft.deadline, "2026-11-30T14:30:00.000Z"); // 20:00 IST today
+
+  const passedClockMovesTomorrow = raktGuard("Emergency platelets at 9 am", []);
+  assert.equal(passedClockMovesTomorrow.urgency, "urgent");
+  assert.equal(passedClockMovesTomorrow.draft.deadline, "2026-12-01T03:30:00.000Z"); // 09:00 IST tomorrow
+
+  const withinHours = raktGuard("Need it within 2 hours, scheduled surgery", []);
+  assert.equal(withinHours.urgency, "scheduled");
+  assert.equal(withinHours.draft.deadline, "2026-11-30T12:00:00.000Z");
+
+  assert.equal(raktGuard("Not urgent, within 30 minutes", []).urgency, null);
+  assert.equal(raktGuard("within 30 minutes", []).draft.deadline, "2026-11-30T10:30:00.000Z");
+  assert.equal(raktGuard("around 2 hours", []).draft.deadline, null);
+});
+

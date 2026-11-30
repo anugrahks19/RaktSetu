@@ -345,7 +345,7 @@ test("four workspaces share verification, donor response and fulfillment", async
     await expect(requester.getByRole("combobox", { name: "Blood group", exact: true })).toHaveValue("B+");
     await expect(requester.getByRole("combobox", { name: "Blood component", exact: true })).toHaveValue("plasma");
     await expect(requester.getByLabel("Deadline (IST)", { exact: true })).toHaveValue(istInput(deadline));
-    await expect(requester.getByRole("combobox", { name: "Hospital", exact: true }).locator("option:checked")).toContainText("River Training Hospital");
+    await expect(requester.getByRole("combobox", { name: "Hospital", exact: true })).toHaveValue(/River Training Hospital/);
     await requester.getByRole("checkbox", { name: /I checked the blood group/ }).check();
     await requester.getByRole("button", { name: "Confirm and submit request" }).click();
     await expect(requester.getByText("Awaiting clinical verification", { exact: true })).toBeVisible();

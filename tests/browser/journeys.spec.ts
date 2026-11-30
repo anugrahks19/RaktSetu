@@ -210,7 +210,7 @@ test("Android WebView without AbortSignal.any can load intake and review", async
   await page.goto("/");
   await page.getByRole("button", { name: "Try a demo voice request" }).click();
   await expect(page.getByRole("combobox", { name: "Blood group", exact: true })).toHaveValue("B+");
-  await expect(page.getByRole("combobox", { name: "Hospital", exact: true })).toHaveValue("10000000-0000-4000-8000-000000000001");
+  await expect(page.getByRole("combobox", { name: "Hospital", exact: true })).toHaveValue(/Anvaya Hospital/);
   await expect(page.locator("#main-navigation button")).toHaveCount(0);
   await page.goto("/requests");
   await expect(page.getByText("Sign in to open this workspace.")).toBeVisible();

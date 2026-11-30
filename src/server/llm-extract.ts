@@ -11,6 +11,7 @@ const llmPayloadSchema = z.object({
   component: z.string().nullable().optional(),
   units: z.number().nullable().optional(),
   deadlineIst: z.string().nullable().optional(),
+  urgency: z.enum(["urgent", "scheduled", "unspecified"]).nullable().optional(),
   hospitalQuery: z.string().trim().max(150).nullable().optional(),
   hospitalCity: z.string().trim().max(80).nullable().optional(),
   officialHospitalName: z.string().trim().max(120).nullable().optional(),
@@ -44,10 +45,11 @@ function buildPrompt(text: string, focus?: keyof Draft, nowIso = new Date().toIS
     "- bloodGroup must be one of: A+, A-, B+, B-, AB+, AB-, O+, O-, or null.",
     "- component must be one of: red_cells, platelets, plasma, whole_blood, cryoprecipitate, or null.",
     "- units must be an integer 1..20 or null.",
-    "- deadlineIst must be an explicit future IST datetime formatted YYYY-MM-DDTHH:mm (e.g. if user says 'today 8 pm' or 'tomorrow 9 am' convert relative to Current IST datetime; if only 'tomorrow' or 'morning' with no clock time, return null).",
+    "- deadlineIst must be an explicit future IST datetime formatted YYYY-MM-DDTHH:mm (convert 'before 8 pm', 'by 9:30', 'within 2 hours', 'in 30 minutes', 'today 8 pm', 'tomorrow 9 am' relative to Current IST datetime; if only 'tomorrow' or 'morning' with no clock time or duration, return null).",
+    "- urgency must be 'urgent' (if user says urgent, emergency, ASAP, immediately, critical, STAT, right away), 'scheduled' (if planned/elective/routine), or 'unspecified'.",
     "- hospitalQuery: extract any hospital, medical centre, clinic, or blood bank name mentioned (even abbreviations like KIMS, AIIMS, Aster, CMC, Rajagiri). Return null if none.",
     "- If Google Search is available, verify the hospital in India and fill officialHospitalName, hospitalCity, hospitalAddress, hospitalLatitude, hospitalLongitude (or null if uncertain).",
-    "Return ONLY valid JSON with keys: bloodGroup, component, units, deadlineIst, hospitalQuery, hospitalCity, officialHospitalName, hospitalAddress, hospitalLatitude, hospitalLongitude.",
+    "Return ONLY valid JSON with keys: bloodGroup, component, units, deadlineIst, urgency, hospitalQuery, hospitalCity, officialHospitalName, hospitalAddress, hospitalLatitude, hospitalLongitude.",
     `Input: ${JSON.stringify(text)}`,
   ].filter(Boolean).join("\n");
 }
@@ -143,10 +145,20 @@ function normalizeComponent(raw: string | null | undefined) {
   return parsed.success ? parsed.data : null;
 }
 
+function normalizeDeadlineIso(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const istMatch = /^(\d{4}-\d{2}-\d{2})[T\s](\d{2}:\d{2})(?::\d{2})?(?:\s*(?:IST|\+05:?30))?$/i.exec(trimmed);
+  if (istMatch) return deadlineFromIst(`${istMatch[1]}T${istMatch[2]}`);
+  const parsed = z.iso.datetime({ offset: true }).safeParse(trimmed);
+  return parsed.success ? new Date(parsed.data).toISOString() : null;
+}
+
 export type ExtractionResult = ReturnType<typeof raktGuard> & {
   hospitalHint: string | null;
   hospitalCandidates: HospitalCandidate[];
   matchedHospital?: HospitalAliases;
+  urgency: "urgent" | "scheduled" | "unspecified" | null;
 };
 
 export async function extractWithProviders(
@@ -194,7 +206,7 @@ export async function extractWithProviders(
       }
     }
     if (safeToFill("deadline") && llm.deadlineIst) {
-      const iso = deadlineFromIst(llm.deadlineIst.trim());
+      const iso = normalizeDeadlineIso(llm.deadlineIst);
       if (iso && validateDeadline(iso)) {
         nextDraft.deadline = iso;
         issueMap.delete("deadline");
@@ -249,11 +261,14 @@ export async function extractWithProviders(
     }
   }
 
+  const detectedUrgency = (llm?.urgency && llm.urgency !== "unspecified" ? llm.urgency : null) ?? base.urgency ?? null;
+
   return {
     draft: nextDraft,
     issues: [...issueMap.values()],
     relativeDeadline: base.relativeDeadline && !nextDraft.deadline,
     bloodGroupSuggestion: nextDraft.bloodGroup ? null : base.bloodGroupSuggestion,
+    urgency: detectedUrgency,
     hospitalHint: hospitalQuery,
     hospitalCandidates,
     matchedHospital,

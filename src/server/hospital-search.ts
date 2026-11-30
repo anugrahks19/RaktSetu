@@ -11,7 +11,7 @@ export type HospitalCandidate = {
   latitude: number;
   longitude: number;
   contact: string | null;
-  source: "directory" | "google" | "osm";
+  source: "directory" | "google" | "osm" | "custom";
   verified: boolean;
 };
 
@@ -24,7 +24,7 @@ export const hospitalCandidateSchema = z.object({
   latitude: z.number().min(-90).max(90),
   longitude: z.number().min(-180).max(180),
   contact: z.string().trim().max(40).nullable().optional(),
-  source: z.enum(["directory", "google", "osm"]),
+  source: z.enum(["directory", "google", "osm", "custom"]),
   verified: z.boolean().optional(),
 }).strict();
 

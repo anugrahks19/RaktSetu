@@ -3,7 +3,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowDown, ArrowRight, AudioLines, Check, ChevronRight, CircleHelp, ClipboardList, FileAudio, HeartHandshake, Keyboard, Mic, Phone, Radio, ShieldCheck, Square, Volume2 } from "lucide-react";
 import { api, ApiError, draftCacheKey, message, timeoutSignal } from "@/lib/client";
 import { androidSpeechConsent, isAndroidApp, recognizeOnAndroid, speakOnAndroid } from "@/lib/android";
@@ -29,6 +29,7 @@ type Extracted = {
   issues: Issue[];
   relativeDeadline: boolean;
   bloodGroupSuggestion?: Draft["bloodGroup"];
+  urgency?: Submission["urgency"] | null;
   hospitalHint?: string | null;
   hospitalCandidates?: HospitalCandidate[];
   matchedHospital?: HospitalAliases;
@@ -52,6 +53,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
   const router = useRouter();
   const connected = useConnectedWorkspace();
   const locale = useLocale();
+  const hospitalInputId = useId();
   const words = copy[locale];
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -60,6 +62,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
   const [hospitals, setHospitals] = useState<HospitalAliases[]>([]);
   const [directoryError, setDirectoryError] = useState("");
   const [hospitalQuery, setHospitalQuery] = useState("");
+  const [hospitalFocused, setHospitalFocused] = useState(false);
   const [hospitalCandidates, setHospitalCandidates] = useState<HospitalCandidate[]>([]);
   const [searchingHospitals, setSearchingHospitals] = useState(false);
   const [hospitalSearchError, setHospitalSearchError] = useState("");
@@ -103,10 +106,12 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
     ? raktGuard(liveTranscript, demoHospital ? [demoHospital] : hospitals, draftForTranscript(draft, spokenHospital), issues, questionField)
     : null, [guided, liveTranscript, demoHospital, hospitals, draft, issues, questionField, spokenHospital]);
   const shown = preview?.draft ?? draft;
+  const shownUrgency: Submission["urgency"] = preview?.urgency ?? urgency;
   const pendingPreview = Boolean(preview);
   const matchedHospital = (demoHospital ? [demoHospital] : hospitals).find(({ id }) => id === shown.hospitalId);
   const shownHospital = spokenHospital ?? (publicWorkspace ? hospitalName || matchedHospital?.name : matchedHospital?.name || hospitalName) ?? "";
   const unmatchedHospital = guided && shownHospital && !shown.hospitalId;
+  const hospitalInputValue = matchedHospital ? `${matchedHospital.name} · ${matchedHospital.city}` : hospitalQuery;
   const isForwarded = source === "forwarded" || source === "upload";
 
   useEffect(() => {
@@ -209,24 +214,49 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
     }
   }
 
-  async function chooseHospitalCandidate(candidate: HospitalCandidate) {
-    if (selectingHospital) return;
+  async function selectResolvedCandidate(candidate: HospitalCandidate) {
     if (candidate.id && hospitals.some(item => item.id === candidate.id)) {
       update("hospitalId", candidate.id);
       setHospitalCandidates([]);
       setHospitalQuery("");
+      setHospitalFocused(false);
       setHospitalSearchTried(false);
-      return;
+      return candidate.id;
     }
+    const result = await api<{ hospital: HospitalAliases }>("hospitals/select", candidate);
+    mergeHospitalOption(result.hospital);
+    update("hospitalId", result.hospital.id);
+    setHospitalCandidates([]);
+    setHospitalQuery("");
+    setHospitalFocused(false);
+    setHospitalSearchTried(false);
+    return result.hospital.id;
+  }
+
+  function customCandidateFromText(raw: string): HospitalCandidate {
+    const parts = raw.split(",").map(part => part.trim()).filter(Boolean);
+    const name = (parts[0] ?? raw.trim()).slice(0, 120);
+    const city = (parts.slice(1).join(", ") || "India").slice(0, 80);
+    const slug = (name + " " + city).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80) || "entry";
+    return {
+      externalId: `custom:${slug}`,
+      name,
+      city,
+      address: null,
+      latitude: 0,
+      longitude: 0,
+      contact: null,
+      source: "custom",
+      verified: false,
+    };
+  }
+
+  async function chooseHospitalCandidate(candidate: HospitalCandidate) {
+    if (selectingHospital) return;
     setSelectingHospital(true);
     setHospitalSearchError("");
     try {
-      const result = await api<{ hospital: HospitalAliases }>("hospitals/select", candidate);
-      mergeHospitalOption(result.hospital);
-      update("hospitalId", result.hospital.id);
-      setHospitalCandidates([]);
-      setHospitalQuery("");
-      setHospitalSearchTried(false);
+      await selectResolvedCandidate(candidate);
     } catch (reason) {
       setHospitalSearchError(message(reason));
     } finally {
@@ -235,7 +265,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
   }
 
   useEffect(() => {
-    if (publicWorkspace || demoHospital) return;
+    if (publicWorkspace || demoHospital || draft.hospitalId) return;
     const q = hospitalQuery.trim();
     if (q.length < 3) return;
     const controller = new AbortController();
@@ -246,7 +276,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [hospitalQuery, publicWorkspace, demoHospital]);
+  }, [hospitalQuery, publicWorkspace, demoHospital, draft.hospitalId]);
 
   function resetConfirmation() {
     setConfirmed(false);
@@ -277,6 +307,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
       ? raktGuard(context.text, demoHospital ? [demoHospital] : [], context.previous, context.issues, context.focus)
       : await api<Extracted>("extract", context, { signal });
     if (result.matchedHospital) mergeHospitalOption(result.matchedHospital);
+    if (result.draft.hospitalId) setHospitalQuery("");
     setHospitalCandidates(result.draft.hospitalId ? [] : (result.hospitalCandidates ?? []));
     setHospitalSearchTried(false);
     setHospitalSearchError("");
@@ -295,6 +326,8 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
     setBloodGroupSuggestion(result.bloodGroupSuggestion ?? null);
     setDraft(result.draft);
     setIssues(nextIssues);
+    if (result.urgency && result.urgency !== "unspecified") setUrgency(result.urgency);
+    else if (fresh) setUrgency("unspecified");
     setText("");
     setLiveTranscript("");
     setSource(old => (old === "upload" || old === "forwarded") && !fresh ? old : via);
@@ -477,7 +510,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
       words.bloodGroup + " " + voiceGroup(draft.bloodGroup, locale),
       words.component + " " + (draft.component ? componentLabel(draft.component, locale) : ""),
       words.units + " " + (draft.units ?? ""),
-      words.hospitalId + " " + (publicWorkspace ? hospitalName : hospital?.name ?? ""),
+      words.hospitalId + " " + (publicWorkspace ? hospitalName : hospital?.name ?? hospitalQuery.trim()),
       words.date + " " + (draft.deadline ? dateLabel(draft.deadline, locale) : ""),
     ];
     announce(fields.join(". "));
@@ -499,9 +532,31 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
       setReviewedLocally(true);
       return;
     }
-    const parsed = submission.safeParse({ ...draft, language: intakeLanguage ?? locale, source, urgency, confirmed, forwardedAuthorized, acknowledgeDuplicate });
-    if (!parsed.success || issues.some(item => item.kind !== "missing")) {
+    let resolvedDraft = draft;
+    if (!resolvedDraft.hospitalId && hospitalQuery.trim().length >= 3) {
+      const typed = hospitalQuery.trim().toLowerCase();
+      const localMatch = hospitals.find(item =>
+        item.name.toLowerCase() === typed || `${item.name} · ${item.city}`.toLowerCase() === typed,
+      );
+      if (localMatch) {
+        resolvedDraft = { ...resolvedDraft, hospitalId: localMatch.id };
+      } else {
+        setBusy(true);
+        try {
+          const candidate = hospitalCandidates[0] ?? customCandidateFromText(hospitalQuery);
+          const id = await selectResolvedCandidate(candidate);
+          resolvedDraft = { ...resolvedDraft, hospitalId: id };
+        } catch (reason) {
+          setError(message(reason));
+          setBusy(false);
+          return;
+        }
+      }
+    }
+    const parsed = submission.safeParse({ ...resolvedDraft, language: intakeLanguage ?? locale, source, urgency: shownUrgency, confirmed, forwardedAuthorized, acknowledgeDuplicate });
+    if (!parsed.success || issues.some(item => item.kind !== "missing" && item.field !== "hospitalId")) {
       setError(words.invalid);
+      setBusy(false);
       return;
     }
     const fingerprint = JSON.stringify(parsed.data);
@@ -514,7 +569,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
       router.push("/requests/" + result.id);
     } catch (reason) {
       if (reason instanceof ApiError && reason.code === "SIGN_IN") {
-        try { sessionStorage.setItem(draftCacheKey, JSON.stringify({ draft, source, urgency, intakeLanguage: intakeLanguage ?? locale, expiresAt: Date.now() + 30 * 60_000 })); } catch {}
+        try { sessionStorage.setItem(draftCacheKey, JSON.stringify({ draft: resolvedDraft, source, urgency: shownUrgency, intakeLanguage: intakeLanguage ?? locale, expiresAt: Date.now() + 30 * 60_000 })); } catch {}
         setNeedsSignIn("review");
       }
       if (reason instanceof ApiError && reason.code === "POSSIBLE_DUPLICATE") setDuplicate(true);
@@ -526,7 +581,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
 
   const complete = publicWorkspace
     ? Boolean(draft.bloodGroup && draft.component && unitCount.safeParse(draft.units).success && hospitalName.trim() && draft.deadline && validateDeadline(draft.deadline))
-    : Boolean(draft.bloodGroup && draft.component && draft.units && draft.hospitalId && draft.deadline);
+    : Boolean(draft.bloodGroup && draft.component && unitCount.safeParse(draft.units).success && (draft.hospitalId || hospitalQuery.trim().length >= 3) && draft.deadline);
   const eventError = error && <Notice bad>{error}{needsSignIn && <> <Link href={"/signin?next=" + needsSignIn}>Sign in</Link></>}</Notice>;
   const microphone = <>
     <div className={listening ? "wave-area active" : "wave-area"}>
@@ -639,37 +694,91 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
             setIssues(previous => name.trim() ? previous.filter(item => item.field !== "hospitalId") : [...previous.filter(item => item.field !== "hospitalId"), { field: "hospitalId", kind: "missing" }]);
             resetConfirmation();
           }}/></label> : <div className="stack hospital-picker">
-            <label>{words.hospitalId}<select required value={shown.hospitalId ?? ""} aria-describedby={unmatchedHospital ? "hospital-transcript-hint" : undefined} onChange={e => update("hospitalId", e.target.value || null)}><option value="">—</option>{hospitals.map(hospital => <option key={hospital.id} value={hospital.id}>{hospital.name} · {hospital.city}</option>)}</select></label>
-            {unmatchedHospital && <small id="hospital-transcript-hint">Heard “{shownHospital}”. Choose a hospital from the directory.</small>}
-            {matchedHospital && matchedHospital.verified === false && <small className="muted">Matched via search{matchedHospital.address ? ` (${matchedHospital.address})` : ""}. Please verify against the requisition.</small>}
-            {!demoHospital && <div className="stack hospital-search">
-              <div className="hospital-search-row">
-                <input type="search" aria-label="Search hospital by name or city" value={hospitalQuery} placeholder="Type hospital name to find (e.g. Aster Medcity, Kochi)" onChange={e => setHospitalQuery(e.target.value)} onKeyDown={e => {
-                  if (e.key === "Enter") {
+            <label htmlFor={hospitalInputId}>{words.hospitalId}</label>
+            <div className="hospital-search-row">
+              <input
+                id={hospitalInputId}
+                type="text"
+                role="combobox"
+                aria-expanded={Boolean(!demoHospital && !shown.hospitalId && (hospitalCandidates.length > 0 || (hospitalFocused && hospitals.length > 0) || hospitalQuery.trim().length >= 3))}
+                aria-controls="hospital-listbox"
+                aria-autocomplete="list"
+                aria-describedby={unmatchedHospital ? "hospital-transcript-hint" : undefined}
+                required
+                maxLength={120}
+                placeholder="Type hospital name (e.g. Aster Medcity, Kochi)"
+                value={hospitalInputValue}
+                onFocus={() => setHospitalFocused(true)}
+                onBlur={() => setTimeout(() => setHospitalFocused(false), 180)}
+                onChange={e => {
+                  const nextValue = e.target.value;
+                  setHospitalQuery(nextValue);
+                  setHospitalSearchTried(false);
+                  setHospitalSearchError("");
+                  if (draft.hospitalId) {
+                    setDraft(previous => ({ ...previous, hospitalId: null }));
+                    resetConfirmation();
+                  } else if (nextValue.trim().length >= 3) {
+                    setIssues(previous => previous.filter(item => item.field !== "hospitalId"));
+                  }
+                }}
+                onKeyDown={e => {
+                  if (e.key === "Enter" && !demoHospital && !shown.hospitalId && hospitalQuery.trim().length >= 2) {
                     e.preventDefault();
                     void findHospitals(hospitalQuery);
                   }
-                }}/>
-                <button type="button" className="button outline compact" disabled={searchingHospitals || hospitalQuery.trim().length < 2} onClick={() => void findHospitals(hospitalQuery)}>{searchingHospitals ? "Searching…" : "Find"}</button>
-              </div>
-              {hospitalSearchError && <small className="error-text">{hospitalSearchError}</small>}
-              {hospitalCandidates.length > 0 && <ul className="hospital-results" aria-label="Matching hospitals">
-                {hospitalCandidates.map(candidate => <li key={candidate.externalId}>
-                  <button type="button" className="hospital-option" disabled={selectingHospital} onClick={() => void chooseHospitalCandidate(candidate)}>
+                }}
+              />
+              {!demoHospital && hospitalQuery.trim().length >= 2 && !shown.hospitalId && <button type="button" className="button outline compact" disabled={searchingHospitals} onClick={() => void findHospitals(hospitalQuery)}>{searchingHospitals ? "Searching…" : "Find"}</button>}
+            </div>
+            {unmatchedHospital && <small id="hospital-transcript-hint">Heard “{shownHospital}”. Choose or type a hospital above.</small>}
+            {matchedHospital && matchedHospital.verified === false && <small className="muted">Matched via search{matchedHospital.address ? ` (${matchedHospital.address})` : ""}. Verify against the requisition.</small>}
+            {hospitalSearchError && <small className="error-text">{hospitalSearchError}</small>}
+            {!demoHospital && !shown.hospitalId && (() => {
+              const q = hospitalQuery.trim().toLowerCase();
+              const directoryOptions: HospitalCandidate[] = hospitals
+                .filter(item => !q || (item.name + " " + item.city + " " + item.aliases.join(" ")).toLowerCase().includes(q))
+                .map(item => ({
+                  id: item.id,
+                  externalId: "dir:" + item.id,
+                  name: item.name,
+                  city: item.city,
+                  address: item.address ?? null,
+                  latitude: 0,
+                  longitude: 0,
+                  contact: item.contact,
+                  source: "directory",
+                  verified: item.verified ?? true,
+                }));
+              const seenIds = new Set(directoryOptions.map(item => item.id));
+              const combined = [...directoryOptions, ...hospitalCandidates.filter(item => !item.id || !seenIds.has(item.id))];
+              const showMenu = hospitalCandidates.length > 0 || (hospitalFocused && (directoryOptions.length > 0 || q.length >= 3)) || (q.length >= 3 && hospitalSearchTried);
+              if (!showMenu) return null;
+              const customOption = hospitalQuery.trim().length >= 3 && !combined.some(item => item.name.toLowerCase() === q)
+                ? customCandidateFromText(hospitalQuery)
+                : null;
+              return <ul id="hospital-listbox" className="hospital-results" aria-label="Matching hospitals">
+                {combined.map(candidate => <li key={candidate.externalId}>
+                  <button type="button" className="hospital-option" disabled={selectingHospital} onMouseDown={e => e.preventDefault()} onClick={() => void chooseHospitalCandidate(candidate)}>
                     <span><strong>{candidate.name}</strong> · {candidate.city}</span>
                     {candidate.address && <small>{candidate.address}</small>}
                     <small className="hospital-source">{candidate.source === "directory" ? "Directory" : candidate.source === "google" ? "Google match" : "OpenStreetMap match"}</small>
                   </button>
                 </li>)}
-              </ul>}
-              {hospitalSearchTried && !searchingHospitals && hospitalCandidates.length === 0 && !hospitalSearchError && <small className="muted">No matching hospital found. Try including the city name.</small>}
-            </div>}
+                {customOption && <li key={customOption.externalId}>
+                  <button type="button" className="hospital-option" disabled={selectingHospital} onMouseDown={e => e.preventDefault()} onClick={() => void chooseHospitalCandidate(customOption)}>
+                    <span>Use “<strong>{customOption.name}</strong>”{customOption.city !== "India" ? ` · ${customOption.city}` : ""}</span>
+                    <small className="hospital-source">Typed hospital name</small>
+                  </button>
+                </li>}
+              </ul>;
+            })()}
           </div>}
           <label>{words.date}<input required type="datetime-local" value={istInput(shown.deadline)} onChange={e => update("deadline", deadlineFromIst(e.target.value))}/></label>
-          <label>Reported urgency<select value={urgency} onChange={e => { setUrgency(e.target.value as Submission["urgency"]); resetConfirmation(); }}><option value="unspecified">Unspecified</option><option value="urgent">Urgent</option><option value="scheduled">Scheduled</option></select></label>
+          <label>Reported urgency<select value={shownUrgency} onChange={e => { setUrgency(e.target.value as Submission["urgency"]); resetConfirmation(); }}><option value="unspecified">Unspecified</option><option value="urgent">Urgent</option><option value="scheduled">Scheduled</option></select></label>
         </fieldset>
         {directoryError && <Notice bad>{directoryError}</Notice>}
-        {connected && !demoHospital && !directoryError && hospitals.length === 0 && <p className="muted">Search above to find a hospital, or choose an institution added by your administrator.</p>}
+        {connected && !demoHospital && !directoryError && hospitals.length === 0 && !shown.hospitalId && <p className="muted">Type any hospital name above to search or enter it directly.</p>}
         {!guided && eventError}
         {!guided && speechNote && <Notice>{speechNote}</Notice>}
         <button type="button" className="button outline fit" onClick={readback} disabled={!complete || pendingPreview || listening}><Volume2 size={17}/>{words.read}</button>
