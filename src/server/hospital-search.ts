@@ -298,13 +298,19 @@ export async function resolveHospitalToOrganization(candidate: HospitalCandidate
 
     const [created] = await query<HospitalAliases>(
       `insert into organizations(name,city,latitude,longitude,contact,aliases,plan,outreach_enabled,external_id,address,verified)
-       values($1,$2,$3,$4,$5,$6,'community',false,$7,$8,false)
+       values($1,$2,$3,$4,$5,$6,'community',true,$7,$8,false)
        on conflict (name) do update set
          external_id = coalesce(organizations.external_id, excluded.external_id),
          address = coalesce(organizations.address, excluded.address)
        returning id,name,city,contact,aliases`,
       [candidate.name, candidate.city, candidate.latitude, candidate.longitude, candidate.contact, aliases, candidate.externalId, candidate.address],
     );
+    if (candidate.latitude !== 0 || candidate.longitude !== 0) {
+      await query(
+        "insert into service_cities(name,latitude,longitude) values($1,$2,$3) on conflict (name) do nothing",
+        [candidate.city, candidate.latitude, candidate.longitude],
+      );
+    }
     await query(
       "insert into audit_events(org_id,actor_id,action,detail) values($1,$2,'external_hospital_registered',$3)",
       [created.id, actorId, JSON.stringify({ source: candidate.source, externalId: candidate.externalId })],

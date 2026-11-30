@@ -14,8 +14,11 @@ export const unitCount = z.number().int().min(1).max(20);
 export const uuid = z.uuid();
 export const plan = z.enum(["community", "starter", "pro", "enterprise"]);
 export type Plan = z.infer<typeof plan>;
-export const cities = ["Kochi", "Bengaluru", "Mumbai", "New Delhi", "Thiruvananthapuram"] as const;
-export const city = z.enum(cities);
+export const cities = [
+  "Kochi", "Bengaluru", "Mumbai", "New Delhi", "Thiruvananthapuram",
+  "Chennai", "Hyderabad", "Pune", "Kolkata", "Ahmedabad", "Coimbatore", "Ernakulam",
+] as const;
+export const city = z.string().trim().min(2).max(80);
 
 export const roles = ["attendant", "donor", "hospital", "blood_bank", "volunteer", "org_admin", "platform_admin"] as const;
 export type Role = (typeof roles)[number];

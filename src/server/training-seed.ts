@@ -92,10 +92,12 @@ export async function seedConnectedTrainingShowcase() {
   const dummyHash = await passwordHash(randomBytes(24).toString("hex"));
   const adminAccount = trainingAccounts.find(a => a.role === "platform_admin")!;
   const staffAccount = trainingAccounts.find(a => a.role === "hospital")!;
+  const bankAccount = trainingAccounts.find(a => a.role === "blood_bank")!;
   const donorAccount = trainingAccounts.find(a => a.role === "donor")!;
-  const [adminHash, staffHash, donorHash] = await Promise.all([
+  const [adminHash, staffHash, bankHash, donorHash] = await Promise.all([
     passwordHash(adminAccount.password),
     passwordHash(staffAccount.password),
+    passwordHash(bankAccount.password),
     passwordHash(donorAccount.password),
   ]);
 
@@ -132,6 +134,10 @@ export async function seedConnectedTrainingShowcase() {
     await query(
       "insert into users(email,name,password,role,org_id) values($1,$2,$3,'hospital',$4) on conflict (email) do nothing",
       [staffAccount.email, staffAccount.name, staffHash, anvayaId],
+    );
+    await query(
+      "insert into users(email,name,password,role,org_id) values($1,$2,$3,'blood_bank',$4) on conflict (email) do nothing",
+      [bankAccount.email, bankAccount.name, bankHash, anvayaId],
     );
     await query(
       "insert into users(email,name,password,role,org_id) values($1,$2,$3,'donor',null) on conflict (email) do nothing",

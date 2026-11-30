@@ -49,7 +49,7 @@ const publicShortcuts = [
 ];
 const bars = [10, 18, 26, 13, 27, 35, 18, 28, 39, 24, 45, 32, 52, 34, 22, 37, 27, 17, 29, 16, 25, 12, 19, 10];
 
-export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: "home" | "typed" | "upload"; publicWorkspace?: boolean; demoHospital?: HospitalAliases }) {
+export function Intake({ mode, publicWorkspace = false, demoHospital, initialText = "" }: { mode: "home" | "typed" | "upload"; publicWorkspace?: boolean; demoHospital?: HospitalAliases; initialText?: string }) {
   const router = useRouter();
   const connected = useConnectedWorkspace();
   const locale = useLocale();
@@ -68,7 +68,7 @@ export function Intake({ mode, publicWorkspace = false, demoHospital }: { mode: 
   const [hospitalSearchError, setHospitalSearchError] = useState("");
   const [hospitalSearchTried, setHospitalSearchTried] = useState(false);
   const [selectingHospital, setSelectingHospital] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(initialText);
   const [showReview, setShowReview] = useState(mode !== "home");
   const [confirmed, setConfirmed] = useState(false);
   const [reviewedLocally, setReviewedLocally] = useState(false);

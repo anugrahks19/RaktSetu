@@ -33,6 +33,10 @@ export async function createInstitution(actor: Identity, input: z.infer<typeof i
       [input.name, input.city, input.latitude, input.longitude, [...new Set(input.aliases)]],
     );
     assert(org, 409, "INSTITUTION_EXISTS", "An institution with that name already exists.");
+    await query(
+      "insert into service_cities(name,latitude,longitude) values($1,$2,$3) on conflict (name) do nothing",
+      [input.city, input.latitude, input.longitude],
+    );
     await query("insert into audit_events(org_id,actor_id,action) values($1,$2,'institution_created')", [org.id, actor.id]);
     return org;
   });

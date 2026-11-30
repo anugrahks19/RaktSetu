@@ -77,7 +77,8 @@ function Volunteer() {
       event.preventDefault();
       void action.save("volunteer", { city: new FormData(event.currentTarget).get("city") }, "Volunteer interest saved.");
     }}>
-      <label>City<select name="city" required defaultValue={data.data.city ?? ""}><option value="">Select city</option>{cities.map(value => <option key={value}>{value}</option>)}</select></label>
+      <label>City<input name="city" list="service-city-options" required minLength={2} maxLength={80} placeholder="e.g. Kochi, Chennai, Pune" defaultValue={data.data.city ?? ""}/></label>
+      <datalist id="service-city-options">{cities.map(value => <option key={value} value={value}/>)}</datalist>
       <p className="muted">The sandbox records your interest. Staff access requires approval from an organization.</p>
       <div className="button-row"><button className="button primary" disabled={action.busy}>Save volunteer interest</button>{data.data.city && <button type="button" className="button outline" disabled={action.busy} onClick={() => void action.save("volunteer", { city: null }, "Volunteer interest withdrawn.")}>Withdraw interest</button>}</div>
     </form>}
@@ -101,13 +102,14 @@ function Donor() {
       <div className="panel-title"><HeartHandshake size={22}/><h2>Donation preferences</h2></div>
       <div className="fields">
         <label>Self-reported blood group<select name="group" required defaultValue={profile?.bloodGroup ?? ""}><option value="">Select group</option>{groups.map(value => <option key={value}>{value}</option>)}</select></label>
-        <label>Approximate location<select name="city" required defaultValue={profile?.city ?? ""}><option value="">Select city</option>{cities.map(value => <option key={value}>{value}</option>)}</select></label>
+        <label>City<input name="city" list="donor-city-options" required minLength={2} maxLength={80} placeholder="e.g. Kochi, Chennai, Pune" defaultValue={profile?.city ?? ""}/></label>
+        <datalist id="donor-city-options">{cities.map(value => <option key={value} value={value}/>)}</datalist>
         <label>Maximum distance (km)<input name="radius" type="number" min={1} max={100} required defaultValue={profile?.radius ?? 20}/></label>
       </div>
       <fieldset><legend>Components you want to hear about</legend>{Object.entries(components).map(([key, value]) => <label className="checkbox" key={key}><input type="checkbox" name="components" value={key} defaultChecked={profile?.components.some(component => component === key)}/>{value}</label>)}</fieldset>
       <label className="checkbox"><input type="checkbox" name="consent" defaultChecked={profile?.consent}/>I opt in to donation invitations.</label>
       <label className="checkbox"><input type="checkbox" name="available" defaultChecked={profile?.available}/>I am available to receive invitations.</label>
-      <p className="muted">A licensed blood centre determines donor eligibility. Your location is limited to your selected city.</p>
+      <p className="muted">A licensed blood centre determines donor eligibility. Supports compatible blood groups and any Indian city.</p>
       <button className="button primary fit" disabled={action.busy}>Save donor preferences</button><Feedback action={action}/>
     </form>}
   </div>;
@@ -230,8 +232,11 @@ function Platform() {
   const [search, setSearch] = useState("");
   const [access, setAccess] = useState("");
   const institutions = data.data ?? [];
-  const matches = institutions.filter(org => (!access || (access === "active") === org.active)
-    && (org.name + " " + org.city).toLowerCase().includes(search.trim().toLowerCase()));
+  const matches = institutions.filter(org => {
+    if (access === "unverified") return org.verified === false || org.staffCount === 0;
+    return (!access || (access === "active") === org.active)
+      && (org.name + " " + org.city).toLowerCase().includes(search.trim().toLowerCase());
+  });
   return <div className="stack">
     {data.loading && <p role="status">Loading institutions…</p>}{data.error && <Notice bad>{data.error}</Notice>}<Feedback action={action}/>
     {connected && <>
@@ -241,10 +246,10 @@ function Platform() {
     <section className="panel stack" id="institutions"><h2>{connected ? "Institutions" : "Sandbox institutions"}</h2>
       {connected && institutions.length > 0 && <div className="fields">
         <label>Find institution<input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Name or city"/></label>
-        <label>Access status<select value={access} onChange={event => setAccess(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option></select></label>
+        <label>Access status<select value={access} onChange={event => setAccess(event.target.value)}><option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="unverified">Unverified / needs staff</option></select></label>
       </div>}
       {data.data?.length === 0 ? <p>No institutions registered.</p> : data.data && !matches.length && <p>No matching institutions.</p>}
-      {matches.map(org => <div className="toolbar invitation" key={org.id}><span><strong>{org.name}</strong><small>{org.city} · {org.active ? "Active" : "Suspended"}</small></span><button className="button outline" disabled={action.busy} onClick={() => {
+      {matches.map(org => <div className="toolbar invitation" key={org.id}><span><strong>{org.name}</strong><small>{org.city} · {org.active ? "Active" : "Suspended"}{org.verified === false ? " · External unverified" : ""}{typeof org.staffCount === "number" && org.staffCount === 0 ? " · Needs staff invite" : ""}</small></span><button className="button outline" disabled={action.busy} onClick={() => {
       if (!org.active || window.confirm("Suspend this institution and revoke staff sessions?")) void action.save("platform/" + org.id, { active: !org.active }, "Institution access updated.");
     }}>{org.active ? "Suspend institution" : "Enable institution"}</button></div>)}</section>
     {connected && <div id="onboarding"><InstitutionOnboarding institutions={institutions} reload={data.reload}/></div>}

@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { Identity, Submission } from "../src/lib/domain";
 import { demoOrg, demoSignIn, identity, register, signIn, throttle } from "../src/server/auth";
-import { createRequest, expireRequests, getRequest, getRequests, getStock, manageShare, publicRequest, stepRequest } from "../src/server/coordination";
+import { createInstitution } from "../src/server/accounts";
+import { createRequest, expireRequests, getRequest, getRequests, getStock, manageShare, publicRequest, saveStock, stepRequest } from "../src/server/coordination";
 import { database, query } from "../src/server/db";
 import { donorInvitations, exportMetrics, metrics, platformOrganizations, respond, saveDonor, updateOrg, updateStaff, type DonorProfile } from "../src/server/operations";
 
@@ -170,4 +171,31 @@ test("live training credentials authenticate admin, hospital, and donor accounts
   // Separate requester accounts must not see the seeded showcase requests.
   const freshRequester = (await identity(await register({ email: "fresh-req@example.invalid", password: "synthetic-passphrase", role: "attendant", name: "Fresh Requester" })))!;
   assert.equal((await getRequests(freshRequester)).length, 0);
+
+  // Blood bank seeded account authenticates and can save stock & coordinate donors.
+  const bankToken = await signIn("bloodbank.raktsetu@gmail.com", "RaktSetu#Bbk64!");
+  const bankUser = (await identity(bankToken))!;
+  assert.equal(bankUser.role, "blood_bank");
+  await saveStock(bankUser, { bloodGroup: "O-", component: "platelets", units: 2 });
+
+  // Flexible donor cities & ABO/Rh clinical compatibility (O- universal red cell donor matches B+ recipient).
+  process.env.RAKTSETU_MODE = "connected";
+  const madrasHospital = await createInstitution(adminUser, {
+    name: "Madras Care Centre", city: "Chennai", latitude: 13.08, longitude: 80.27, aliases: ["madras care"],
+  });
+  const bankUserId = randomUUID();
+  await query("insert into users(id,email,name,password,role,org_id) values($1,$2,'Chennai Bank','','blood_bank',$3)",
+    [bankUserId, "chennai-bank@example.invalid", madrasHospital.id]);
+  const chennaiBank = (await identity(await (await import("../src/server/auth")).sessionFor(bankUserId)))!;
+  const verifierId = randomUUID();
+  await query("insert into users(id,email,name,password,role,org_id) values($1,$2,'Chennai Hospital','','hospital',$3)",
+    [verifierId, "chennai-hosp@example.invalid", madrasHospital.id]);
+  const chennaiHospital = (await identity(await (await import("../src/server/auth")).sessionFor(verifierId)))!;
+  const compatDonor = (await identity(await register({ email: "compat-donor@example.invalid", password: "synthetic-passphrase", role: "donor", name: "O- Donor" })))!;
+  await saveDonor(compatDonor, { bloodGroup: "O-", components: ["red_cells"], city: "Chennai", radius: 20, consent: true, available: true });
+  const compatReq = await createRequest(owner, randomUUID(), fixture({ hospitalId: madrasHospital.id, bloodGroup: "B+", component: "red_cells" }));
+  await stepRequest(chennaiHospital, compatReq.id, randomUUID(), { action: "verify", version: 1, reference: "CHN-REQ-01", reviewed: true });
+  const invitedResult = await stepRequest(chennaiBank, compatReq.id, randomUUID(), { action: "invite", version: 2 });
+  assert.equal(invitedResult.invited, 1);
+  process.env.RAKTSETU_MODE = "sandbox";
 });

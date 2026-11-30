@@ -108,11 +108,30 @@ public final class MainActivity extends Activity {
                 OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack
             );
         }
-        if (state == null || web.restoreState(state) == null) connect();
+        if (state == null || web.restoreState(state) == null) connect(extractSharedText(getIntent()));
         else {
             startLoading();
             web.postDelayed(connectionTimeout, CONNECT_TIMEOUT_MS);
+            String shared = extractSharedText(getIntent());
+            if (shared != null) connect(shared);
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String shared = extractSharedText(intent);
+        if (shared != null) connect(shared);
+    }
+
+    private static String extractSharedText(Intent intent) {
+        if (intent == null || !Intent.ACTION_SEND.equals(intent.getAction())) return null;
+        if (!"text/plain".equals(intent.getType())) return null;
+        String text = intent.getStringExtra(Intent.EXTRA_TEXT);
+        if (text == null) return null;
+        String trimmed = text.trim();
+        return trimmed.isEmpty() ? null : trimmed.substring(0, Math.min(trimmed.length(), 3000));
     }
 
     private void createContent() {
@@ -227,13 +246,21 @@ public final class MainActivity extends Activity {
     }
 
     private void connect() {
+        connect(null);
+    }
+
+    private void connect(String sharedText) {
         pageFailed = false;
         connectionScreen.setVisibility(View.GONE);
         startLoading();
         web.setVisibility(View.INVISIBLE);
         web.removeCallbacks(connectionTimeout);
         web.postDelayed(connectionTimeout, CONNECT_TIMEOUT_MS);
-        web.loadUrl(origin.toString() + "/");
+        String target = origin.toString() + "/";
+        if (sharedText != null) {
+            target = origin.toString() + "/request/new?mode=upload&text=" + Uri.encode(sharedText);
+        }
+        web.loadUrl(target);
     }
 
     private void showConnectionFailure(int message) {

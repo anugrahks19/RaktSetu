@@ -40,7 +40,7 @@ export function DemoSignIn({ onSignIn, onSelectRequester, selectedRole }: {
           if (email instanceof HTMLInputElement) email.value = account.email;
           if (password instanceof HTMLInputElement) password.value = account.password;
           setError("");
-        }}>{selectedRole ? "Fill demo credentials" : account.label}</button>)}
+        }}>{selectedRole && accounts.length === 1 ? "Fill demo credentials" : account.label}</button>)}
       </div>
     </form>
     {selectedRole ? <Link className="text-link fit" href={demoRoles[selectedRole].realAccess}>Use a workspace account</Link>

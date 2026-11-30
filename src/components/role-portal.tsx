@@ -58,9 +58,9 @@ export function RoleDashboard() {
   </section>;
 }
 
-export function RequestWorkspace({ mode }: { mode: "home" | "typed" | "upload" }) {
+export function RequestWorkspace({ mode, initialText = "" }: { mode: "home" | "typed" | "upload"; initialText?: string }) {
   const identity = useIdentity();
-  if (identity.user?.role === "attendant" && !identity.error) return <Intake key={identity.user.id + mode} mode={mode}/>;
+  if (identity.user?.role === "attendant" && !identity.error) return <Intake key={identity.user.id + mode} mode={mode} initialText={initialText}/>;
   return <section className="container page">
     <PageHeading label="Requester workspace" title="Start a blood request"/>
     <Access identity={identity} roles={["attendant"]} next={mode === "home" ? "voice" : mode}>{null}</Access>

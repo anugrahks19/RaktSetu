@@ -57,7 +57,7 @@ async function ensureTrainingAccount(email: string, password: string) {
   return atomic(async () => {
     await lockAccountEmail(account.email);
     let orgId: string | null = null;
-    if (account.role === "hospital") {
+    if (account.role === "hospital" || account.role === "blood_bank") {
       const [existingOrg] = await query<{ id: string }>("select id from organizations where name='Anvaya Hospital' limit 1");
       if (existingOrg) {
         orgId = existingOrg.id;

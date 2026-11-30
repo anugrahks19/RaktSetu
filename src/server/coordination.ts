@@ -16,8 +16,12 @@ export const requestStep = z.discriminatedUnion("action", [
 ]);
 export type Step = z.infer<typeof requestStep>;
 export const activeSql = "status not in ('fulfilled','cancelled','expired','rejected')";
-export const donorEligibilitySql = "d.consent and d.available and d.blood_group=r.blood_group and r.component=any(d.components) "
-  + "and 12742*asin(least(1,sqrt(power(sin(radians(c.latitude-o.latitude)/2),2)+cos(radians(c.latitude))*cos(radians(o.latitude))*power(sin(radians(c.longitude-o.longitude)/2),2))))<=d.radius";
+const donorLat = "coalesce(d.latitude, c.latitude)";
+const donorLon = "coalesce(d.longitude, c.longitude)";
+export const donorEligibilitySql = "d.consent and d.available and blood_compatible(d.blood_group,r.blood_group,r.component) and r.component=any(d.components) "
+  + `and (case when ${donorLat} is not null and ${donorLon} is not null then `
+  + `12742*asin(least(1,sqrt(power(sin(radians(${donorLat}-o.latitude)/2),2)+cos(radians(${donorLat}))*cos(radians(o.latitude))*power(sin(radians(${donorLon}-o.longitude)/2),2))))<=d.radius `
+  + "else lower(o.city)=lower(d.city) end)";
 const elapsed = "r.deadline<=statement_timestamp() and r." + activeSql;
 const statusSql = "case when " + elapsed + " then 'expired' else r.status end";
 const updatedSql = "case when " + elapsed + " then greatest(r.updated_at,r.deadline) else r.updated_at end";
@@ -44,7 +48,7 @@ export async function idempotent<T>(user: Identity, key: string, fingerprint: st
 }
 
 export function hospitals() {
-  return query<HospitalAliases>("select id,name,city,contact,aliases,verified,address from organizations where active order by name limit 100");
+  return query<HospitalAliases>("select id,name,city,contact,aliases,verified,address from organizations where active order by verified desc,name limit 500");
 }
 
 function assertSubmission(input: Submission) {
@@ -143,10 +147,10 @@ export async function expireRequests(id?: string) {
 
 async function invite(request: RequestRecord) {
   const invited = await query<{ id: string }>(
-    "insert into invitations(request_id,donor_id) select r.id,d.user_id from requests r join organizations o on o.id=r.org_id cross join donors d join users u on u.id=d.user_id join service_cities c on c.name=d.city "
+    "insert into invitations(request_id,donor_id) select r.id,d.user_id from requests r join organizations o on o.id=r.org_id cross join donors d join users u on u.id=d.user_id left join service_cities c on lower(c.name)=lower(d.city) "
     + "where r.id=$1 and r.deadline>clock_timestamp() and o.outreach_enabled and o.active and u.active and " + donorEligibilitySql + " "
     + "and (select count(*) from invitations i where i.donor_id=d.user_id and i.created_at>now()-interval '7 days')<3 "
-    + "and not exists(select 1 from invitations i where i.donor_id=d.user_id and i.request_id=$1) order by d.user_id limit 25 on conflict do nothing returning id",
+    + "and not exists(select 1 from invitations i where i.donor_id=d.user_id and i.request_id=$1) order by (d.blood_group=r.blood_group) desc,d.user_id limit 50 on conflict do nothing returning id",
     [request.id],
   );
   for (const row of invited) await query("insert into outbox(invitation_id) values($1) on conflict do nothing", [row.id]);

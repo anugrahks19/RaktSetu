@@ -43,14 +43,43 @@ export async function updateVolunteerInterest(user: Identity, input: z.infer<typ
     await audit(input.city ? "volunteer_interest_registered" : "volunteer_interest_withdrawn", user.id, null, null);
   });
 }
+async function resolveCityCoordinates(cityName: string): Promise<{ latitude: number; longitude: number } | null> {
+  const [fromCities] = await query<{ latitude: number; longitude: number }>(
+    "select latitude,longitude from service_cities where lower(name)=lower($1) limit 1",
+    [cityName],
+  );
+  if (fromCities) return fromCities;
+  const [fromOrg] = await query<{ latitude: number; longitude: number }>(
+    "select latitude,longitude from organizations where lower(city)=lower($1) and (latitude<>0 or longitude<>0) limit 1",
+    [cityName],
+  );
+  if (fromOrg) return fromOrg;
+  try {
+    const res = await fetch(
+      "https://nominatim.openstreetmap.org/search?q=" + encodeURIComponent(cityName + ", India") + "&countrycodes=in&format=jsonv2&limit=1",
+      { headers: { "User-Agent": "RaktSetu/0.1 (blood-request-coordination)" }, signal: AbortSignal.timeout(1500) },
+    );
+    if (!res.ok) return null;
+    const rows = await res.json() as Array<{ lat?: string; lon?: string }>;
+    const lat = Number(rows[0]?.lat);
+    const lon = Number(rows[0]?.lon);
+    if (Number.isFinite(lat) && Number.isFinite(lon)) return { latitude: lat, longitude: lon };
+  } catch {}
+  return null;
+}
+
 export async function saveDonor(user: Identity, input: DonorProfile) {
   assert(user.role === "donor", 403, "DONOR_ONLY", "This area is for donors.");
+  const coords = await resolveCityCoordinates(input.city);
   return atomic(async () => {
     await lockActor(user);
     await query("select pg_advisory_xact_lock(623541557)");
-    await query("insert into donors(user_id,blood_group,components,city,radius,consent,available) values($1,$2,$3,$4,$5,$6,$7) on conflict(user_id) do update set blood_group=excluded.blood_group,components=excluded.components,city=excluded.city,radius=excluded.radius,consent=excluded.consent,available=excluded.available,updated_at=now()",
-      [user.id, input.bloodGroup, [...new Set(input.components)], input.city, input.radius, input.consent, input.available && input.consent]);
-    await query("with changed as (update invitations i set state='withdrawn',updated_at=now() from requests r join organizations o on o.id=r.org_id cross join donors d join service_cities c on c.name=d.city where i.request_id=r.id and i.donor_id=$1 and d.user_id=i.donor_id and i.state in ('invited','interested','accepted','scheduled') and not (" + donorEligibilitySql + ") returning i.id) update outbox set state='closed' where invitation_id in (select id from changed) and state='pending'", [user.id]);
+    if (coords) {
+      await query("insert into service_cities(name,latitude,longitude) values($1,$2,$3) on conflict (name) do nothing", [input.city, coords.latitude, coords.longitude]);
+    }
+    await query("insert into donors(user_id,blood_group,components,city,radius,consent,available,latitude,longitude) values($1,$2,$3,$4,$5,$6,$7,$8,$9) on conflict(user_id) do update set blood_group=excluded.blood_group,components=excluded.components,city=excluded.city,radius=excluded.radius,consent=excluded.consent,available=excluded.available,latitude=excluded.latitude,longitude=excluded.longitude,updated_at=now()",
+      [user.id, input.bloodGroup, [...new Set(input.components)], input.city, input.radius, input.consent, input.available && input.consent, coords?.latitude ?? null, coords?.longitude ?? null]);
+    await query("with changed as (update invitations i set state='withdrawn',updated_at=now() from requests r join organizations o on o.id=r.org_id cross join donors d left join service_cities c on lower(c.name)=lower(d.city) where i.request_id=r.id and i.donor_id=$1 and d.user_id=i.donor_id and i.state in ('invited','interested','accepted','scheduled') and not (" + donorEligibilitySql + ") returning i.id) update outbox set state='closed' where invitation_id in (select id from changed) and state='pending'", [user.id]);
     await audit("donor_preferences_updated", user.id, null, null, { consent: input.consent, available: input.available && input.consent });
   });
 }
@@ -80,7 +109,7 @@ export async function respond(user: Identity, id: string, state: string) {
       assert(org?.active && org.outreach_enabled, 409, "RESPONSE_STATE", "This response is unavailable.");
     }
     const [row] = await query<{ state: string; open: boolean; eligible: boolean }>(
-      "select i.state,(o.active and o.outreach_enabled and r.deadline>clock_timestamp() and r." + activeSql + ") as open,(" + donorEligibilitySql + ") as eligible from invitations i join requests r on r.id=i.request_id join organizations o on o.id=r.org_id join donors d on d.user_id=i.donor_id join service_cities c on c.name=d.city where i.id=$1 for update of i", [id],
+      "select i.state,(o.active and o.outreach_enabled and r.deadline>clock_timestamp() and r." + activeSql + ") as open,(" + donorEligibilitySql + ") as eligible from invitations i join requests r on r.id=i.request_id join organizations o on o.id=r.org_id join donors d on d.user_id=i.donor_id left join service_cities c on lower(c.name)=lower(d.city) where i.id=$1 for update of i", [id],
     );
     assert(row?.open && row.eligible, 409, "RESPONSE_STATE", "This response is unavailable.");
     if (row.state === state) return { state };
@@ -97,7 +126,7 @@ export async function runMaintenance() {
   return atomic(async () => {
     // The sandbox transport records an in-app delivery and performs no network calls.
     const delivered = await query<{ id: string }>(
-      "with eligible as (select b.id from outbox b join invitations i on i.id=b.invitation_id join donors d on d.user_id=i.donor_id join service_cities c on c.name=d.city join requests r on r.id=i.request_id join organizations o on o.id=r.org_id join users u on u.id=d.user_id where b.state='pending' and b.next_at<=now() and i.state='invited' and (" + donorEligibilitySql + ") and o.active and o.outreach_enabled and u.active and r.deadline>statement_timestamp() and r." + activeSql + " order by b.next_at limit 25 for update of b skip locked) update outbox b set state='simulated',attempts=b.attempts+1,delivered_at=now() from eligible e where b.id=e.id returning b.id",
+      "with eligible as (select b.id from outbox b join invitations i on i.id=b.invitation_id join donors d on d.user_id=i.donor_id left join service_cities c on lower(c.name)=lower(d.city) join requests r on r.id=i.request_id join organizations o on o.id=r.org_id join users u on u.id=d.user_id where b.state='pending' and b.next_at<=now() and i.state='invited' and (" + donorEligibilitySql + ") and o.active and o.outreach_enabled and u.active and r.deadline>statement_timestamp() and r." + activeSql + " order by b.next_at limit 50 for update of b skip locked) update outbox b set state='simulated',attempts=b.attempts+1,delivered_at=now() from eligible e where b.id=e.id returning b.id",
     );
     await query("delete from sessions where expires_at<=now()");
     await query("delete from rate_buckets where expires_at<=now()");
@@ -125,7 +154,7 @@ export async function metrics(user: Identity, from?: string, to?: string) {
   return row;
 }
 
-export type Org = { id: string; name: string; city: string; active: boolean; plan: Plan; expiresAt: string | null; sponsorship: string | null; outreach: boolean };
+export type Org = { id: string; name: string; city: string; active: boolean; plan: Plan; expiresAt: string | null; sponsorship: string | null; outreach: boolean; verified?: boolean; staffCount?: number };
 const orgColumns = 'id,name,city,active,plan,plan_expires as "expiresAt",sponsorship,outreach_enabled as outreach';
 function orgAdmin(user: Identity) {
   assert(user.role === "org_admin" && user.orgId, 403, "ORG_ADMIN", "Organization administrator access is required.");
@@ -168,7 +197,7 @@ export async function updateStaff(user: Identity, input: z.infer<typeof staffInp
 }
 export function platformOrganizations(user: Identity) {
   assert(user.role === "platform_admin", 403, "PLATFORM_ADMIN", "Platform administrator access is required.");
-  return query<Org>("select " + orgColumns + " from organizations order by name limit 100");
+  return query<Org>('select o.id,o.name,o.city,o.active,o.plan,o.plan_expires as "expiresAt",o.sponsorship,o.outreach_enabled as outreach,o.verified,(select count(*)::int from users u where u.org_id=o.id and u.active) as "staffCount" from organizations o order by o.verified asc,o.name limit 500');
 }
 export async function platformToggle(user: Identity, id: string, active: boolean) {
   assert(user.role === "platform_admin", 403, "PLATFORM_ADMIN", "Platform administrator access is required.");

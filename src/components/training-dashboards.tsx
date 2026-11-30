@@ -175,7 +175,8 @@ export function TrainingPlatformDashboard({ sites, add, toggle, activity }: {
       <form className="panel stack" onSubmit={addSite}>
         <h2>Add institution</h2>
         <label>Institution name<input name="name" required minLength={3} maxLength={100}/></label>
-        <label>City<select name="city">{cities.map(city => <option key={city}>{city}</option>)}</select></label>
+        <label>City<input name="city" list="training-cities" required minLength={2} maxLength={80} placeholder="e.g. Kochi, Chennai, Pune"/></label>
+        <datalist id="training-cities">{cities.map(city => <option key={city} value={city}/>)}</datalist>
         <button className="button primary fit"><Plus size={16}/>Add institution</button>
         {error && <Notice bad>{error}</Notice>}
       </form>
