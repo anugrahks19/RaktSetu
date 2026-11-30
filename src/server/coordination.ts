@@ -44,7 +44,7 @@ export async function idempotent<T>(user: Identity, key: string, fingerprint: st
 }
 
 export function hospitals() {
-  return query<HospitalAliases>("select id,name,city,contact,aliases from organizations where active order by name limit 100");
+  return query<HospitalAliases>("select id,name,city,contact,aliases,verified,address from organizations where active order by name limit 100");
 }
 
 function assertSubmission(input: Submission) {

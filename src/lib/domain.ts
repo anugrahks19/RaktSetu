@@ -49,7 +49,7 @@ export const submission = z.object({
 }).strict();
 export type Submission = z.infer<typeof submission>;
 
-export type Hospital = { id: string; name: string; city: string; contact: string | null };
+export type Hospital = { id: string; name: string; city: string; contact: string | null; verified?: boolean; address?: string | null };
 export type HospitalAliases = Hospital & { aliases: string[] };
 export type Identity = { id: string; name: string; email: string; role: Role; orgId: string | null; contactVerified: boolean };
 export type RequestRecord = {

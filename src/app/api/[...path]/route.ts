@@ -2,7 +2,9 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { blankDraft, draftSchema, language, submission, uuid } from "@/lib/domain";
-import { conflictTranscript, raktGuard, sampleTranscript } from "@/lib/raktguard";
+import { conflictTranscript, sampleTranscript } from "@/lib/raktguard";
+import { extractWithProviders } from "@/server/llm-extract";
+import { hospitalCandidateSchema, resolveHospitalToOrganization, searchHospitals } from "@/server/hospital-search";
 import { cookieName, credentials, demoRoles, demoSignIn, eraseAccount, identity, lockActor, orgUpdate, register, registration, sessionSeconds, signIn, signOut, throttle, seedDemo } from "@/server/auth";
 import { createRequest, expireRequests, getRequest, getRequests, getStock, hospitals, manageShare, publicRequest, requestStep, saveStock, stepRequest, stockInput } from "@/server/coordination";
 import { sandboxRequestAllowed, settings } from "@/server/access";
@@ -169,7 +171,44 @@ async function handler(req: NextRequest, context: { params: Promise<{ path: stri
       if (!config.connected) await seedDemo();
       const directory = await hospitals();
       if (config.connected && (await identity(token))?.role === "attendant") return json(directory);
-      return json(directory.map(({ id, name, city, contact }) => ({ id, name, city, contact })));
+      return json(directory.map(({ id, name, city, contact, verified, address }) => ({ id, name, city, contact, verified, address })));
+    }
+    if (read && resource === "hospitals" && item === "search" && !sub) {
+      let actorId = "sandbox";
+      if (config.connected) {
+        const actor = await identity(token);
+        assert(actor, 401, "SIGN_IN", "Sign in to search hospitals.");
+        actorId = actor.id;
+      } else {
+        await seedDemo();
+      }
+      await throttle("hospitals-search:" + actorId, 60, 60);
+      const q = (req.nextUrl.searchParams.get("q") ?? "").trim();
+      assert(q.length >= 2 && q.length <= 150, 422, "QUERY_INVALID", "Enter at least 2 characters to search hospitals.");
+      const cityHint = (req.nextUrl.searchParams.get("city") ?? "").trim() || null;
+      return json(await searchHospitals(q, await hospitals(), { cityHint, allowExternal: true, signal: req.signal }));
+    }
+    if (!read && resource === "hospitals" && item === "select" && !sub) {
+      let actorId: string | null = null;
+      if (config.connected) {
+        const actor = await identity(token);
+        assert(actor, 401, "SIGN_IN", "Sign in to select a hospital.");
+        actorId = actor.id;
+      } else {
+        await seedDemo();
+      }
+      await throttle("hospitals-select:" + (actorId ?? "sandbox"), 30, 60);
+      const candidate = hospitalCandidateSchema.parse(await body(req, hospitalCandidateSchema));
+      const resolved = await resolveHospitalToOrganization(
+        {
+          ...candidate,
+          address: candidate.address ?? null,
+          contact: candidate.contact ?? null,
+          verified: candidate.verified ?? false,
+        },
+        actorId,
+      );
+      return json({ hospital: resolved });
     }
     if (read && resource === "capabilities" && !item) {
       return json({ voiceNoteTranscription: speechProviderAvailable() });
@@ -177,12 +216,14 @@ async function handler(req: NextRequest, context: { params: Promise<{ path: stri
     if (resource === "extract" && !read && !item) {
       await throttle("extract:global", 600, 60);
       const input = await body(req, extraction);
+      let actorId: string | null = null;
       if (config.connected) {
         const actor = await identity(token);
         assert(actor?.role === "attendant", 403, "ATTENDANT_ONLY", "Sign in as a requester to review a transcript.");
         await throttle("extract:" + actor.id, 40, 60);
+        actorId = actor.id;
       } else await seedDemo();
-      return json(raktGuard(input.text, await hospitals(), input.previous ?? blankDraft, input.issues, input.focus));
+      return json(await extractWithProviders(input.text, await hospitals(), input.previous ?? blankDraft, input.issues, input.focus, { actorId, signal: req.signal }));
     }
     if (!config.connected && resource === "sample" && !read && !sub && (item === "voice" || item === "conflict")) {
       return json({ transcript: item === "conflict" ? conflictTranscript : sampleTranscript, provider: "synthetic_transcript" });
