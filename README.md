@@ -22,6 +22,19 @@ Open **[http://localhost:3000](http://localhost:3000)**.
 - PostgreSQL 17 starts with healthchecks (`pg_isready`), applies all 11 schema migrations automatically, and seeds the 4-role workspace (`Requester`, `Donor`, `Hospital`, `Platform Admin`) with 9 synthetic Indian hospitals.
 - If optional keys (`GEMINI_API_KEY`, `GROQ_API_KEY`, `SARVAM_API_KEY`) are not set, the app runs normally and displays clear key-not-set status messages while falling back to the built-in **RaktGuard** parser and OpenStreetMap hospital search.
 
+### Hackathon Submission Checklist
+
+| Requirement | Checked-in evidence |
+|---|---|
+| Public source repository | [github.com/anugrahks19/RaktSetu](https://github.com/anugrahks19/RaktSetu) |
+| One-command container startup | [`docker-compose.yml`](docker-compose.yml) defines `db` and `web`; run `docker compose up --build` |
+| App on a documented port | `web` maps **`3000:3000`** and serves the RaktSetu welcome/intake screen at `http://localhost:3000` |
+| Starts without secret keys | Optional AI keys use empty Compose defaults; the application falls back to local RaktGuard parsing and clearly reports unavailable optional adapters |
+| Environment template, but no required `.env` | [`.env.example`](.env.example) documents placeholders; local startup defaults to embedded PGlite when no environment file exists |
+| Substantial original implementation | **79 checked-in implementation files / 6,286 lines** across the app, server, SQL migrations, scripts, and Android wrapper (excluding test code) |
+
+For a local pre-submission check, run the commands in [Verification](#verification). The service readiness endpoint is `GET /api/ready`.
+
 ### Run Locally Without Docker (Node.js 24)
 
 No `.env` file or external database is required locally; RaktSetu runs an embedded PostgreSQL (`PGlite`) instance in `.raktsetu/` / `.raktsetu-connected/`.
@@ -156,26 +169,26 @@ Measured directly across the repository:
 
 | Module / Layer | Files | Lines of Code | Responsibilities |
 |---|---:|---:|---|
-| App Router Pages & API (`src/app`) | 25 | 938 | App Router pages, layouts, `/api/health`, `/api/ready`, `/api/[...path]` |
-| UI Components (`src/components`) | 17 | 2,498 | Voice/Wispr intake, RaktGuard review, donor cards, hospital charts & stock, admin onboarding |
-| Shared Domain & Guards (`src/lib`) | 8 | 647 | Types, schemas, EN/HI/ML `raktguard` parser, IST time handling, localization |
-| Server Business Logic (`src/server`) | 12 | 1,998 | Auth/OTP, DB access, transactional state machine, hospital search, LLM & voice adapters |
-| SQL Migrations (`db`) | 11 | 310 | 18 tables, constraints, triggers, advisory locks, unique fulfillment ledger |
-| Test Suites (`tests`) | 8 | 1,636 | Unit, DB integrity, recovery, and Playwright accessibility (`axe-core`) E2E suites |
-| Operational Scripts (`scripts`) | 3 | 106 | Worker, seeding, load testing |
-| Android Companion (`android/app/src`) | 6 | 102 | Native Kotlin speech recognition bridge & WebView wrapper |
-| Entry Guards (`instrumentation.ts`, `proxy.ts`) | 2 | 9 | Startup config fail-closed check & private pilot request guard |
-| **Total Repository Code** | **92** | **8,244** | **Full-stack TypeScript + PostgreSQL + Android** |
+| App Router Pages & API (`src/app`) | 24 | 487 | App Router pages, layouts, `/api/health`, `/api/ready`, `/api/[...path]` |
+| UI Components (`src/components`) | 17 | 2,348 | Voice/Wispr intake, RaktGuard review, donor cards, hospital charts & stock, admin onboarding |
+| Shared Domain & Guards (`src/lib`) | 8 | 592 | Types, schemas, EN/HI/ML `raktguard` parser, IST time handling, localization |
+| Server Business Logic (`src/server`) | 12 | 1,826 | Auth/OTP, DB access, transactional state machine, hospital search, LLM & voice adapters |
+| SQL Migrations (`db`) | 11 | 274 | 18 tables, constraints, triggers, advisory locks, unique fulfillment ledger |
+| Test Suites (`tests`) | 8 | 1,512 | Unit, DB integrity, recovery, and Playwright accessibility (`axe-core`) E2E suites |
+| Operational Scripts (`scripts`) | 3 | 96 | Worker, seeding, load testing |
+| Android Companion (`android/app/src`) | 2 | 626 | Native Java splash/loading flow and WebView wrapper |
+| Entry Guards (`instrumentation.ts`, `proxy.ts`) | 2 | 37 | Startup config fail-closed check & private pilot request guard |
+| **Total Repository Code** | **87** | **7,798** | **Full-stack TypeScript + PostgreSQL + Android** |
 
 ```mermaid
-pie title Codebase Distribution (8,244 Lines Across 92 Files)
-    "UI Components (src/components)" : 2498
-    "Server Logic (src/server)" : 1998
-    "Test Suites (tests)" : 1636
-    "Routes & Styles (src/app)" : 938
-    "Domain & RaktGuard (src/lib)" : 647
-    "PostgreSQL Migrations (db)" : 310
-    "Scripts & Android & Guards" : 217
+pie title Codebase Distribution (7,798 Lines Across 87 Files)
+    "UI Components (src/components)" : 2348
+    "Server Logic (src/server)" : 1826
+    "Test Suites (tests)" : 1512
+    "Routes & Styles (src/app)" : 487
+    "Domain & RaktGuard (src/lib)" : 592
+    "PostgreSQL Migrations (db)" : 274
+    "Scripts, Android & Guards" : 759
 ```
 
 ---
